@@ -17,6 +17,9 @@ uniform vec3 uTint;
 uniform float uTextureTiling;
 uniform vec2 uTextureOffset;
 uniform float uEmissive;
+uniform vec3 uFogColor;
+uniform float uFogStart;
+uniform float uFogEnd;
 
 float shadowVisibility(vec3 normal, vec3 lightDirection)
 {
@@ -61,6 +64,9 @@ void main()
     vec3 lit = albedo * (0.25 + 0.75 * diffuse * shadow)
              + vec3(specular * shadow);
     lit += albedo * uEmissive;
+    float fogAmount = smoothstep(
+        uFogStart, uFogEnd, length(uCameraPosition - vWorldPosition));
+    lit = mix(lit, uFogColor, fogAmount);
 
     fragmentColor = vec4(max(lit, vec3(0.0)), 1.0);
 }

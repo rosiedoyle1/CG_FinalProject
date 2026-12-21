@@ -34,6 +34,12 @@ constexpr int kCityChunkRadius = 3;
 constexpr float kGroundSize = 512.0f;
 constexpr float kGroundTextureTiling = 352.0f;
 constexpr float kPi = 3.14159265359f;
+// The trail traces the full path from the starting point to the character.
+// A point is recorded every kTrailSpacing metres; points on straight stretches
+// are merged, so a long straight walk costs only a few vertices.
+constexpr float kTrailSpacing = 0.15f;
+constexpr float kTrailHalfWidth = 0.14f;
+constexpr float kTrailStraightness = 0.9995f;
 
 struct Vertex {
     glm::vec3 position;
@@ -56,6 +62,15 @@ struct SceneObject {
     glm::vec3 tint;
     float textureTiling = 1.0f;
     int texture = 0;
+};
+
+struct TrailHistory {
+    std::vector<glm::vec2> points;      // every recorded point, never removed
+    float distanceSinceSample = 0.0f;
+    glm::vec2 lastCharacterPosition{0.0f};
+    bool initialized = false;
+    std::size_t dirtyFrom = 0;          // first point whose vertices changed
+    std::size_t gpuCapacity = 0;        // points the GPU buffers can hold
 };
 
 struct Camera {
@@ -91,6 +106,9 @@ struct Program {
     GLint tiling = -1;
     GLint textureOffset = -1;
     GLint emissive = -1;
+    GLint fogColor = -1;
+    GLint fogStart = -1;
+    GLint fogEnd = -1;
 };
 
 struct PostProcessing {
@@ -133,6 +151,10 @@ Camera gCamera;
 GpuMesh gCube;
 GpuMesh gCharacter;
 GpuMesh gSun;
+GpuMesh gTrailMesh;
+std::vector<Vertex> gTrailVertices;
+GLsizei gTrailIndexCount = 0;
+TrailHistory gTrail;
 // Bind-pose copy of the character's vertices. The character is skinned on
 // the CPU each frame from these, so it draws through the same (working)
 // unskinned shader path as the buildings and ground.
@@ -255,6 +277,9 @@ Program createSceneProgram()
     program.tiling = uniform(program.id, "uTextureTiling");
     program.textureOffset = uniform(program.id, "uTextureOffset");
     program.emissive = uniform(program.id, "uEmissive");
+    program.fogColor = uniform(program.id, "uFogColor");
+    program.fogStart = uniform(program.id, "uFogStart");
+    program.fogEnd = uniform(program.id, "uFogEnd");
     return program;
 }
 
@@ -466,6 +491,12 @@ void uploadMesh(GpuMesh& mesh, const std::vector<Vertex>& vertices,
     glBindVertexArray(0);
 }
 
+void createTrailMesh()
+{
+    // Starts empty; ensureTrailCapacity grows the buffers as the path gets longer.
+    uploadMesh(gTrailMesh, {}, {});
+}
+
 void createMeshes()
 {
     std::vector<Vertex> cubeVertices;
@@ -528,6 +559,7 @@ void createMeshes()
     uploadMesh(gCharacter, vertices, indices);
     gCharacterBindVertices = vertices;
     gCharacterPosedVertices = vertices;
+    createTrailMesh();
 }
 
 GLuint createProceduralTexture(bool ground)
@@ -805,6 +837,165 @@ void drawCharacter(const Program& program, const glm::mat4& model,
     glDrawElements(GL_TRIANGLES, gCharacter.indexCount, GL_UNSIGNED_INT, nullptr);
 }
 
+void appendTrailPoint(const glm::vec2& position)
+{
+    std::vector<glm::vec2>& points = gTrail.points;
+    const std::size_t n = points.size();
+    if (n >= 2) {
+        const glm::vec2 previous = glm::normalize(points[n - 1] - points[n - 2]);
+        const glm::vec2 next = position - points[n - 1];
+        if (glm::dot(next, next) > 1e-10f
+            && glm::dot(previous, glm::normalize(next)) > kTrailStraightness) {
+            // Still going straight: slide the last point forward instead of
+            // adding a new one.
+            points[n - 1] = position;
+            gTrail.dirtyFrom = std::min(gTrail.dirtyFrom, n >= 2 ? n - 2 : 0);
+            return;
+        }
+    }
+    points.push_back(position);
+    gTrail.dirtyFrom = std::min(gTrail.dirtyFrom, n >= 1 ? n - 1 : 0);
+}
+
+void recordTrailPosition()
+{
+    const glm::vec2 current = gCharacterPosition;
+    if (!gTrail.initialized) {
+        gTrail.lastCharacterPosition = current;
+        gTrail.initialized = true;
+        appendTrailPoint(current);   // the starting point
+        return;
+    }
+
+    const glm::vec2 segment = current - gTrail.lastCharacterPosition;
+    const float segmentLength = glm::length(segment);
+    if (segmentLength <= 1e-6f) {
+        return;
+    }
+
+    const glm::vec2 direction = segment / segmentLength;
+    float traveled = 0.0f;
+    bool sampled = false;
+    float distanceToNextSample = kTrailSpacing - gTrail.distanceSinceSample;
+    while (segmentLength - traveled >= distanceToNextSample - 1e-6f) {
+        traveled += distanceToNextSample;
+        appendTrailPoint(gTrail.lastCharacterPosition + direction * traveled);
+        distanceToNextSample = kTrailSpacing;
+        sampled = true;
+    }
+    // Carry leftover distance into the next frame (walking moves ~0.06 m per
+    // frame, less than the spacing, so it has to add up across frames).
+    gTrail.distanceSinceSample = sampled
+        ? segmentLength - traveled
+        : gTrail.distanceSinceSample + segmentLength;
+    gTrail.lastCharacterPosition = current;
+}
+
+// Grows the trail's GPU buffers (doubling) when the path outgrows them.
+void ensureTrailCapacity(std::size_t pointCount)
+{
+    if (pointCount <= gTrail.gpuCapacity) {
+        return;
+    }
+    gTrail.gpuCapacity = std::max<std::size_t>(1024, pointCount * 2);
+    std::vector<std::uint32_t> indices;
+    indices.reserve((gTrail.gpuCapacity - 1) * 6);
+    for (std::size_t i = 0; i + 1 < gTrail.gpuCapacity; ++i) {
+        const std::uint32_t base = static_cast<std::uint32_t>(i * 2);
+        indices.insert(indices.end(), {
+            base, base + 1, base + 3, base, base + 3, base + 2});
+    }
+    glBindVertexArray(gTrailMesh.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, gTrailMesh.vbo);
+    glBufferData(GL_ARRAY_BUFFER,
+        static_cast<GLsizeiptr>(gTrail.gpuCapacity * 2 * sizeof(Vertex)),
+        nullptr, GL_DYNAMIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gTrailMesh.ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+        static_cast<GLsizeiptr>(indices.size() * sizeof(std::uint32_t)),
+        indices.data(), GL_DYNAMIC_DRAW);
+    glBindVertexArray(0);
+    gTrail.dirtyFrom = 0;   // the new buffer is empty: upload everything
+}
+
+// Builds the ribbon from the starting point, through every recorded point, to
+// the character's current position. Only vertices that changed since the last
+// frame (normally just the last few) are rebuilt and uploaded.
+void updateTrailMesh()
+{
+    const std::vector<glm::vec2>& recorded = gTrail.points;
+    if (recorded.empty()) {
+        gTrailIndexCount = 0;
+        return;
+    }
+    const std::size_t count = recorded.size() + 1;   // + head at the character
+    const auto pointAt = [&](std::size_t i) {
+        return i < recorded.size() ? recorded[i] : gCharacterPosition;
+    };
+
+    ensureTrailCapacity(count);
+    gTrailVertices.resize(count * 2);
+
+    // The head moves every frame, which also bends the last recorded point.
+    const std::size_t first = std::min(gTrail.dirtyFrom, recorded.size() - 1);
+    for (std::size_t i = first; i < count; ++i) {
+        const glm::vec2 current = pointAt(i);
+        const glm::vec2 previous = pointAt(i == 0 ? 0 : i - 1);
+        const glm::vec2 next = pointAt(i + 1 < count ? i + 1 : i);
+        glm::vec2 tangent = next - previous;
+        if (glm::dot(tangent, tangent) <= 1e-8f) {
+            tangent = glm::vec2(
+                -std::sin(gCharacterYaw), -std::cos(gCharacterYaw));
+        }
+        tangent = glm::normalize(tangent);
+        const glm::vec2 side(tangent.y, -tangent.x);
+        const std::array<glm::vec2, 2> edges{
+            current - side * kTrailHalfWidth, current + side * kTrailHalfWidth};
+        for (std::size_t edge = 0; edge < 2; ++edge) {
+            Vertex& vertex = gTrailVertices[i * 2 + edge];
+            vertex.position = {edges[edge].x, 0.045f, edges[edge].y};
+            vertex.normal = {0.0f, 1.0f, 0.0f};
+            vertex.uv = {static_cast<float>(edge), 0.5f};
+            vertex.joints = {0, 0, 0, 0};
+            vertex.weights = {1.0f, 0.0f, 0.0f, 0.0f};
+        }
+    }
+
+    glBindBuffer(GL_ARRAY_BUFFER, gTrailMesh.vbo);
+    glBufferSubData(GL_ARRAY_BUFFER,
+        static_cast<GLintptr>(first * 2 * sizeof(Vertex)),
+        static_cast<GLsizeiptr>((count - first) * 2 * sizeof(Vertex)),
+        gTrailVertices.data() + first * 2);
+    gTrailIndexCount = static_cast<GLsizei>((count - 1) * 6);
+    gTrail.dirtyFrom = recorded.size() - 1;
+}
+
+void drawTrail(const Program& program)
+{
+    if (gTrailIndexCount == 0) {
+        return;
+    }
+
+    const glm::mat4 model(1.0f);
+    const glm::mat3 normalMatrix(1.0f);
+    glUniformMatrix4fv(program.model, 1, GL_FALSE, glm::value_ptr(model));
+    glUniform1i(program.skinned, GL_FALSE);
+    glUniformMatrix3fv(program.normalMatrix, 1, GL_FALSE,
+        glm::value_ptr(normalMatrix));
+    glUniform3f(program.tint, 0.10f, 0.62f, 1.0f);
+    glUniform1f(program.tiling, 1.0f);
+    glUniform2f(program.textureOffset, 0.0f, 0.0f);
+    glUniform1f(program.emissive, 2.8f);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, gSunTexture);
+    glBindVertexArray(gTrailMesh.vao);
+    // The ribbon is flat on the ground; draw both sides so its winding
+    // doesn't matter.
+    glDisable(GL_CULL_FACE);
+    glDrawElements(GL_TRIANGLES, gTrailIndexCount, GL_UNSIGNED_INT, nullptr);
+    glEnable(GL_CULL_FACE);
+}
+
 void drawSun(const Program& program)
 {
     const glm::vec3 position = glm::vec3(
@@ -851,6 +1042,10 @@ void renderSceneObjects(const Program& program, bool shadowPass,
     for (const SceneObject& building : gBuildings) {
         drawCube(program, boxModel(building), shadowPass, building.texture,
             building.tint, building.textureTiling);
+    }
+
+    if (!shadowPass) {
+        drawTrail(program);
     }
 
     const glm::vec3 beaconPosition(
@@ -1205,6 +1400,9 @@ void renderFrame(double time)
         glm::value_ptr(viewNormalMatrix));
     glUniform3fv(gSceneProgram.cameraPosition, 1, glm::value_ptr(cameraPosition));
     glUniform3fv(gSceneProgram.lightDirection, 1, glm::value_ptr(-lightDirection));
+    glUniform3f(gSceneProgram.fogColor, 0.49f, 0.68f, 0.82f);
+    glUniform1f(gSceneProgram.fogStart, 24.0f);
+    glUniform1f(gSceneProgram.fogEnd, 60.0f);
     glUniform1i(gSceneProgram.texture, 0);
     glUniform1i(gSceneProgram.shadowMap, 1);
     glActiveTexture(GL_TEXTURE1);
@@ -1225,6 +1423,7 @@ void cleanup()
     destroyMesh(gCube);
     destroyMesh(gCharacter);
     destroyMesh(gSun);
+    destroyMesh(gTrailMesh);
     glDeleteProgram(gSceneProgram.id);
     glDeleteProgram(gDepthProgram.id);
     glDeleteProgram(gPost.aoProgram);
@@ -1300,6 +1499,8 @@ int main()
         gSunTexture = createSunTexture();
         createShadowBuffer();
         updateCityChunks();
+        recordTrailPosition();
+        updateTrailMesh();
 
         std::cout << "OpenGL " << glGetString(GL_VERSION)
                   << " | Arrows move/turn character | A/D + mouse turn character"
@@ -1317,7 +1518,9 @@ int main()
             updateCamera(deltaTime);
             updateCharacter(deltaTime);
             updateCityChunks();
+            recordTrailPosition();
             updateFollowCamera(deltaTime);
+            updateTrailMesh();
             if (gAnimating) {
                 animationTime += deltaTime;
             }
