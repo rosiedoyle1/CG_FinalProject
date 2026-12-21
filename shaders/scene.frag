@@ -5,12 +5,14 @@ in vec3 vWorldNormal;
 in vec2 vTexCoord;
 in vec4 vLightPosition;
 
-out vec4 fragmentColor;
+layout(location = 0) out vec4 fragmentColor;
+layout(location = 1) out vec4 viewNormalOutput;
 
 uniform sampler2D uTexture;
 uniform sampler2D uShadowMap;
 uniform vec3 uCameraPosition;
 uniform vec3 uLightDirection;
+uniform mat3 uViewNormalMatrix;
 uniform vec3 uTint;
 uniform float uTextureTiling;
 uniform vec2 uTextureOffset;
@@ -46,6 +48,7 @@ float shadowVisibility(vec3 normal, vec3 lightDirection)
 void main()
 {
     vec3 normal = normalize(vWorldNormal);
+    viewNormalOutput = vec4(normalize(uViewNormalMatrix * normal), 1.0);
     vec3 lightDirection = normalize(uLightDirection);
     vec3 viewDirection = normalize(uCameraPosition - vWorldPosition);
     vec3 halfDirection = normalize(lightDirection + viewDirection);
@@ -59,5 +62,5 @@ void main()
              + vec3(specular * shadow);
     lit += albedo * uEmissive;
 
-    fragmentColor = vec4(pow(max(lit, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);
+    fragmentColor = vec4(max(lit, vec3(0.0)), 1.0);
 }

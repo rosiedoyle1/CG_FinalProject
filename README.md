@@ -9,12 +9,16 @@ textures in this project are generated at runtime; no lab assets are required.
 
 - Textured low-poly buildings and ground, with directional diffuse/specular
   lighting and a 1024 x 1024 PCF shadow map.
+- Half-resolution screen-space ambient occlusion and thresholded, blurred bloom
+  are composited with the HDR scene in a lightweight post-processing pipeline.
+- A glowing sun is positioned in the sky in the direction of the scene's
+  directional light, opposite the cast-shadow direction; its emission feeds bloom.
 - A walking character with a nine-joint hierarchy. Vertex joint indices and
   weights are evaluated in the vertex shader for GPU skinning.
 - A moving, rotating beacon that also casts a shadow.
 - Procedurally streamed city chunks and a player-centered ground surface let
   the character continue walking without reaching a world boundary.
-- First-person keyboard and mouse controls and a live FPS counter in the
+- Third-person follow-camera controls and a live FPS counter in the
   window title.
 - Lightweight geometry, one directional shadow pass, and a modest framebuffer
   size intended to keep rendering practical on entry-level GPUs.
@@ -34,11 +38,12 @@ For single-configuration generators, run `.\build\cg_showcase.exe`.
 
 ## Controls
 
-- **W/S** — move the follow camera closer/farther; **A/D** — orbit left/right
+- **W/S** — move the follow camera closer/farther
 - **Q/E** — move the follow camera down/up; **Shift** — adjust faster
-- **Up/Down** — move the character forward/back; **Left/Right** — turn
+- **Up/Down** — move the character forward/back; **Left/Right** and **A/D** — turn
 - The character moves relative to its facing direction; the walk cycle follows movement
-- **Mouse** — orbit/look around the character; **wheel** — adjust field of view
+- The camera stays directly behind the character while it turns
+- **Mouse** — horizontal movement turns the character; vertical movement adjusts camera angle; **wheel** — adjust field of view
 - **Space** — pause/resume animation
 - **R** — reset camera; **Esc** — quit
 
