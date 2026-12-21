@@ -1,0 +1,13 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\_deps\glad-subbuild\CMakeFiles\aaf7721a0f79bcf32bd0ea4b03d44c8a\generate.stamp.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{AC47E417-DA4B-3F84-8262-CE005AEF4803}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,10 @@
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/CMakeFiles/glad_gl_core_33.dir
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/CMakeFiles/cg_showcase.dir
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/CMakeFiles/ALL_BUILD.dir
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/CMakeFiles/ZERO_CHECK.dir
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-build/CMakeFiles/ALL_BUILD.dir
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-build/src/CMakeFiles/glfw.dir
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-build/src/CMakeFiles/update_mappings.dir
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glm-build/CMakeFiles/ALL_BUILD.dir
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glm-build/glm/CMakeFiles/glm.dir
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-build/CMakeFiles/ALL_BUILD.dir

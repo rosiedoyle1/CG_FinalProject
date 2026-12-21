@@ -1,0 +1,14 @@
+# Target labels
+ glad-populate
+# Source files and their labels
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/glad-populate
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/aaf7721a0f79bcf32bd0ea4b03d44c8a/glad-populate.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/3eaee026e9583534663947625b62342d/glad-populate-complete.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/b246dde0d439c0b1d9db9ba7b9ce5c55/glad-populate-build.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/b246dde0d439c0b1d9db9ba7b9ce5c55/glad-populate-configure.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/b246dde0d439c0b1d9db9ba7b9ce5c55/glad-populate-download.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/b246dde0d439c0b1d9db9ba7b9ce5c55/glad-populate-install.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/b246dde0d439c0b1d9db9ba7b9ce5c55/glad-populate-mkdir.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/b246dde0d439c0b1d9db9ba7b9ce5c55/glad-populate-patch.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/b246dde0d439c0b1d9db9ba7b9ce5c55/glad-populate-test.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/b246dde0d439c0b1d9db9ba7b9ce5c55/glad-populate-update.rule

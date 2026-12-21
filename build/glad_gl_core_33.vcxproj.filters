@@ -1,0 +1,33 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <ClCompile Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\gladsources\glad_gl_core_33\src\gl.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\gladsources\glad_gl_core_33\include\KHR\khrplatform.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\gladsources\glad_gl_core_33\include\glad\gl.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\CMakeFiles\933c206a0f90bf8fa762cf31bfffc4ac\khrplatform.h.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\CMakeLists.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{B741DBEE-7885-3E35-83D6-03D01397D085}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files">
+      <UniqueIdentifier>{A7260DB2-120D-3906-A894-56D0C26DE5E9}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{5D9BECBA-4A0C-33DC-83A9-D662774AA99E}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

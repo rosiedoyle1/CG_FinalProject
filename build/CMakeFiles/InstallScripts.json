@@ -1,0 +1,12 @@
+{
+	"InstallScripts" : 
+	[
+		"C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/cmake_install.cmake",
+		"C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-build/cmake_install.cmake",
+		"C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-build/src/cmake_install.cmake",
+		"C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glm-build/cmake_install.cmake",
+		"C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glm-build/glm/cmake_install.cmake",
+		"C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-build/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

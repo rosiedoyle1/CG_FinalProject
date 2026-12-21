@@ -1,0 +1,46 @@
+{
+	"sources" : 
+	[
+		{
+			"file" : "C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/glad-populate"
+		},
+		{
+			"file" : "C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/aaf7721a0f79bcf32bd0ea4b03d44c8a/glad-populate.rule"
+		},
+		{
+			"file" : "C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/3eaee026e9583534663947625b62342d/glad-populate-complete.rule"
+		},
+		{
+			"file" : "C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/b246dde0d439c0b1d9db9ba7b9ce5c55/glad-populate-build.rule"
+		},
+		{
+			"file" : "C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/b246dde0d439c0b1d9db9ba7b9ce5c55/glad-populate-configure.rule"
+		},
+		{
+			"file" : "C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/b246dde0d439c0b1d9db9ba7b9ce5c55/glad-populate-download.rule"
+		},
+		{
+			"file" : "C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/b246dde0d439c0b1d9db9ba7b9ce5c55/glad-populate-install.rule"
+		},
+		{
+			"file" : "C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/b246dde0d439c0b1d9db9ba7b9ce5c55/glad-populate-mkdir.rule"
+		},
+		{
+			"file" : "C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/b246dde0d439c0b1d9db9ba7b9ce5c55/glad-populate-patch.rule"
+		},
+		{
+			"file" : "C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/b246dde0d439c0b1d9db9ba7b9ce5c55/glad-populate-test.rule"
+		},
+		{
+			"file" : "C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glad-subbuild/CMakeFiles/b246dde0d439c0b1d9db9ba7b9ce5c55/glad-populate-update.rule"
+		}
+	],
+	"target" : 
+	{
+		"labels" : 
+		[
+			"glad-populate"
+		],
+		"name" : "glad-populate"
+	}
+}

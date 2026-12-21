@@ -1,0 +1,1 @@
+--out-path C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/gladsources/glad_gl_core_33 --api gl:core=3.3 --reproducible c 

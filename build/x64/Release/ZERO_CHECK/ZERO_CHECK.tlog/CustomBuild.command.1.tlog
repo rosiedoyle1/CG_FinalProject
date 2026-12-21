@@ -1,0 +1,10 @@
+^C:\USERS\ROSEM\ONEDRIVE\DOCUMENTS\COMPUTERGRAPHICS\LABS\FINAL-PROJECT\BUILD\CMAKEFILES\CDB9780BEDD677AB4FE09311650FDAFB\GENERATE.STAMP.RULE
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project -BC:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/CGShowcase.slnx
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

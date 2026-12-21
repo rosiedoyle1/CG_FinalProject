@@ -1,0 +1,14 @@
+# Target labels
+ glfw-populate
+# Source files and their labels
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-subbuild/CMakeFiles/glfw-populate
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-subbuild/CMakeFiles/d6641aa460e84098d129240ad0d8a482/glfw-populate.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-subbuild/CMakeFiles/f3591ef63884339daef2c39e31164160/glfw-populate-complete.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-subbuild/CMakeFiles/59797a3b0bc5ab685dc46237bda178b4/glfw-populate-build.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-subbuild/CMakeFiles/59797a3b0bc5ab685dc46237bda178b4/glfw-populate-configure.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-subbuild/CMakeFiles/59797a3b0bc5ab685dc46237bda178b4/glfw-populate-download.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-subbuild/CMakeFiles/59797a3b0bc5ab685dc46237bda178b4/glfw-populate-install.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-subbuild/CMakeFiles/59797a3b0bc5ab685dc46237bda178b4/glfw-populate-mkdir.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-subbuild/CMakeFiles/59797a3b0bc5ab685dc46237bda178b4/glfw-populate-patch.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-subbuild/CMakeFiles/59797a3b0bc5ab685dc46237bda178b4/glfw-populate-test.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-subbuild/CMakeFiles/59797a3b0bc5ab685dc46237bda178b4/glfw-populate-update.rule

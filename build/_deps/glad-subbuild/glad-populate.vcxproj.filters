@@ -1,0 +1,44 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\_deps\glad-subbuild\CMakeFiles\b246dde0d439c0b1d9db9ba7b9ce5c55\glad-populate-mkdir.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\_deps\glad-subbuild\CMakeFiles\b246dde0d439c0b1d9db9ba7b9ce5c55\glad-populate-download.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\_deps\glad-subbuild\CMakeFiles\b246dde0d439c0b1d9db9ba7b9ce5c55\glad-populate-update.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\_deps\glad-subbuild\CMakeFiles\b246dde0d439c0b1d9db9ba7b9ce5c55\glad-populate-patch.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\_deps\glad-subbuild\CMakeFiles\b246dde0d439c0b1d9db9ba7b9ce5c55\glad-populate-configure.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\_deps\glad-subbuild\CMakeFiles\b246dde0d439c0b1d9db9ba7b9ce5c55\glad-populate-build.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\_deps\glad-subbuild\CMakeFiles\b246dde0d439c0b1d9db9ba7b9ce5c55\glad-populate-install.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\_deps\glad-subbuild\CMakeFiles\b246dde0d439c0b1d9db9ba7b9ce5c55\glad-populate-test.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\_deps\glad-subbuild\CMakeFiles\3eaee026e9583534663947625b62342d\glad-populate-complete.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\_deps\glad-subbuild\CMakeFiles\aaf7721a0f79bcf32bd0ea4b03d44c8a\glad-populate.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\_deps\glad-subbuild\CMakeLists.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\_deps\glad-subbuild\CMakeFiles\glad-populate" />
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{AC47E417-DA4B-3F84-8262-CE005AEF4803}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

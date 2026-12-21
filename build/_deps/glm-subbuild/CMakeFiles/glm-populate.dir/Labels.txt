@@ -1,0 +1,14 @@
+# Target labels
+ glm-populate
+# Source files and their labels
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glm-subbuild/CMakeFiles/glm-populate
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glm-subbuild/CMakeFiles/d0c7f5d25044061d1a7e2a784e2f2cd5/glm-populate.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glm-subbuild/CMakeFiles/747eb3dac58a5b8a7dd18e88c6a7479b/glm-populate-complete.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glm-subbuild/CMakeFiles/c908b273855ab31abd9195f041fd8ae5/glm-populate-build.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glm-subbuild/CMakeFiles/c908b273855ab31abd9195f041fd8ae5/glm-populate-configure.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glm-subbuild/CMakeFiles/c908b273855ab31abd9195f041fd8ae5/glm-populate-download.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glm-subbuild/CMakeFiles/c908b273855ab31abd9195f041fd8ae5/glm-populate-install.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glm-subbuild/CMakeFiles/c908b273855ab31abd9195f041fd8ae5/glm-populate-mkdir.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glm-subbuild/CMakeFiles/c908b273855ab31abd9195f041fd8ae5/glm-populate-patch.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glm-subbuild/CMakeFiles/c908b273855ab31abd9195f041fd8ae5/glm-populate-test.rule
+C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glm-subbuild/CMakeFiles/c908b273855ab31abd9195f041fd8ae5/glm-populate-update.rule

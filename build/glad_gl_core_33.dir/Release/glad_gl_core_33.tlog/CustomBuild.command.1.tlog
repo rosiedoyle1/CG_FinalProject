@@ -1,0 +1,36 @@
+^C:\USERS\ROSEM\ONEDRIVE\DOCUMENTS\COMPUTERGRAPHICS\LABS\FINAL-PROJECT\BUILD\CMAKEFILES\933C206A0F90BF8FA762CF31BFFFC4AC\KHRPLATFORM.H.RULE
+setlocal
+cd C:\Users\rosem\OneDrive\Documents\ComputerGraphics\Labs\final-project\build\_deps\glad-src
+if %errorlevel% neq 0 goto :cmEnd
+C:
+if %errorlevel% neq 0 goto :cmEnd
+echo Cleaning C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/gladsources/glad_gl_core_33
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E remove_directory C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/gladsources/glad_gl_core_33
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E make_directory C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/gladsources/glad_gl_core_33
+if %errorlevel% neq 0 goto :cmEnd
+echo Generating with args --out-path C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/gladsources/glad_gl_core_33 --api gl:core=3.3 --reproducible c
+if %errorlevel% neq 0 goto :cmEnd
+C:\Users\rosem\AppData\Local\Python\pythoncore-3.14-64\python.exe -m glad --out-path C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/gladsources/glad_gl_core_33 --api gl:core=3.3 --reproducible c
+if %errorlevel% neq 0 goto :cmEnd
+echo Writing C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/gladsources/glad_gl_core_33/args.txt
+if %errorlevel% neq 0 goto :cmEnd
+echo --out-path C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/gladsources/glad_gl_core_33 --api gl:core=3.3 --reproducible c > C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/gladsources/glad_gl_core_33/args.txt
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\USERS\ROSEM\ONEDRIVE\DOCUMENTS\COMPUTERGRAPHICS\LABS\FINAL-PROJECT\CMAKELISTS.TXT
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project -BC:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build --check-stamp-file C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

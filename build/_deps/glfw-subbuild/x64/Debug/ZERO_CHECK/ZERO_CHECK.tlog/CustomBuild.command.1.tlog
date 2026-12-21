@@ -1,0 +1,10 @@
+^C:\USERS\ROSEM\ONEDRIVE\DOCUMENTS\COMPUTERGRAPHICS\LABS\FINAL-PROJECT\BUILD\_DEPS\GLFW-SUBBUILD\CMAKEFILES\D6641AA460E84098D129240AD0D8A482\GENERATE.STAMP.RULE
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-subbuild -BC:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-subbuild --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file C:/Users/rosem/OneDrive/Documents/ComputerGraphics/Labs/final-project/build/_deps/glfw-subbuild/glfw-populate.slnx
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
