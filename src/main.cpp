@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <unordered_map>
 #include <random>
 #include <sstream>
 #include <string>
@@ -21,6 +22,14 @@
 
 #ifndef CG_SHADER_DIR
 #define CG_SHADER_DIR "shaders"
+#endif
+
+// Optional: add  target_compile_definitions(cg_showcase PRIVATE
+// CG_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets")  to CMakeLists.txt. Without it the
+// program looks for an "assets" folder next to main.cpp (src/assets), or in the
+// project folder or working directory.
+#ifndef CG_ASSET_DIR
+#define CG_ASSET_DIR ""
 #endif
 
 namespace {
@@ -34,6 +43,15 @@ constexpr int kCityChunkRadius = 3;
 constexpr float kGroundSize = 512.0f;
 constexpr float kGroundTextureTiling = 352.0f;
 constexpr float kPi = 3.14159265359f;
+// Forest layout: each 24 m chunk is split into a 4x4 grid of 6 m cells; a cell
+// gets a tree with this probability, jittered inside the cell.
+constexpr int kTreeCellsPerChunk = 4;
+constexpr float kTreeDensity = 0.7f;
+constexpr float kTreeMinHeight = 3.5f;
+constexpr float kTreeMaxHeight = 6.5f;
+constexpr float kTreeClearRadius = 3.0f;   // keep the spawn point clear
+constexpr float kTreeDrawDistance = 70.0f;  // fog hides everything past ~60 m
+constexpr float kTreeShadowDistance = 30.0f; // shadow map covers +-21 m
 // The trail traces the full path from the starting point to the character.
 // A point is recorded every kTrailSpacing metres; points on straight stretches
 // are merged, so a long straight walk costs only a few vertices.
@@ -62,6 +80,24 @@ struct SceneObject {
     glm::vec3 tint;
     float textureTiling = 1.0f;
     int texture = 0;
+    // Trees: index into gTreeModels (-1 = draw as a box) and the transform
+    // that places the model. position/scale above stay a bounding box, which
+    // the camera collision uses.
+    int model = -1;
+    glm::mat4 modelTransform{1.0f};
+};
+
+// A model loaded from an .obj file: one mesh per material, each drawn with
+// that material's colour (Kenney models use colours, not image textures).
+struct ModelPart {
+    GpuMesh mesh;
+    glm::vec3 color{0.6f};
+};
+
+struct Model {
+    std::vector<ModelPart> parts;
+    glm::vec3 boundsMin{std::numeric_limits<float>::max()};
+    glm::vec3 boundsMax{std::numeric_limits<float>::lowest()};
 };
 
 struct TrailHistory {
@@ -169,6 +205,7 @@ GLuint gSunTexture = 0;
 GLuint gShadowFramebuffer = 0;
 GLuint gShadowTexture = 0;
 std::vector<SceneObject> gBuildings;
+std::vector<Model> gTreeModels;
 int gFramebufferWidth = kWindowWidth;
 int gFramebufferHeight = kWindowHeight;
 bool gFirstMouse = true;
@@ -667,6 +704,277 @@ void createShadowBuffer()
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
+// ---------------------------------------------------------------------------
+// Minimal OBJ + MTL loader (positions, normals, UVs, polygon faces, materials
+// with a diffuse colour). Enough for Kenney-style low-poly models.
+// ---------------------------------------------------------------------------
+
+bool fileExists(const std::string& path)
+{
+    return static_cast<bool>(std::ifstream(path));
+}
+
+std::string findAssetDirectory()
+{
+    std::vector<std::string> candidates;
+    if (std::string(CG_ASSET_DIR).size() > 0) {
+        candidates.push_back(CG_ASSET_DIR);
+    }
+    // Next to this source file (src/assets): __FILE__ is the path main.cpp
+    // was compiled from, so this works wherever the program is run from.
+    const std::string sourceFile = __FILE__;
+    const std::size_t sourceSlash = sourceFile.find_last_of("/\\");
+    if (sourceSlash != std::string::npos) {
+        candidates.push_back(sourceFile.substr(0, sourceSlash + 1) + "assets");
+    }
+    const std::string shaderDir = CG_SHADER_DIR;
+    const std::size_t slash = shaderDir.find_last_of("/\\");
+    if (slash != std::string::npos) {
+        candidates.push_back(shaderDir.substr(0, slash + 1) + "src/assets");
+        candidates.push_back(shaderDir.substr(0, slash + 1) + "assets");
+    }
+    // Relative to the working directory: project root, build/, build/Release/.
+    candidates.insert(candidates.end(),
+        {"src/assets", "../src/assets", "../../src/assets",
+         "assets", "../assets", "../../assets"});
+    for (const std::string& candidate : candidates) {
+        if (fileExists(candidate + "/trees/tree_default_dark.obj")) {
+            return candidate;
+        }
+    }
+    throw std::runtime_error(
+        "Could not find src/assets/trees/tree_default_dark.obj. Run the program "
+        "from the project folder or define CG_ASSET_DIR in CMakeLists.txt.");
+}
+
+std::unordered_map<std::string, glm::vec3> loadMtlColors(const std::string& path)
+{
+    std::unordered_map<std::string, glm::vec3> colors;
+    std::ifstream file(path);
+    std::string line;
+    std::string current;
+    while (std::getline(file, line)) {
+        std::istringstream in(line);
+        std::string keyword;
+        in >> keyword;
+        if (keyword == "newmtl") {
+            in >> current;
+            colors[current] = glm::vec3(0.6f);
+        } else if (keyword == "Kd" && !current.empty()) {
+            glm::vec3 color;
+            in >> color.r >> color.g >> color.b;
+            colors[current] = color;
+        }
+    }
+    return colors;
+}
+
+Model loadObjModel(const std::string& path)
+{
+    std::ifstream file(path);
+    if (!file) {
+        throw std::runtime_error("Could not open model: " + path);
+    }
+    const std::string folder = path.substr(0, path.find_last_of("/\\") + 1);
+
+    std::vector<glm::vec3> positions;
+    std::vector<glm::vec3> normals;
+    std::vector<glm::vec2> uvs;
+    std::unordered_map<std::string, glm::vec3> materialColors;
+    std::vector<std::string> materialOrder;
+    std::unordered_map<std::string, std::vector<Vertex>> byMaterial;
+    std::string material = "default";
+    Model model;
+
+    // "7", "7/3", "7//2", "7/3/2"; negative indices count from the end.
+    const auto resolve = [](int index, std::size_t size) -> int {
+        return index > 0 ? index - 1 : static_cast<int>(size) + index;
+    };
+
+    std::string line;
+    while (std::getline(file, line)) {
+        std::istringstream in(line);
+        std::string keyword;
+        in >> keyword;
+        if (keyword == "v") {
+            glm::vec3 p;
+            in >> p.x >> p.y >> p.z;
+            positions.push_back(p);
+        } else if (keyword == "vn") {
+            glm::vec3 n;
+            in >> n.x >> n.y >> n.z;
+            normals.push_back(n);
+        } else if (keyword == "vt") {
+            glm::vec2 t;
+            in >> t.x >> t.y;
+            uvs.push_back(t);
+        } else if (keyword == "mtllib") {
+            std::string name;
+            std::getline(in >> std::ws, name);
+            while (!name.empty() && (name.back() == '\r' || name.back() == ' ')) {
+                name.pop_back();
+            }
+            const auto colors = loadMtlColors(folder + name);
+            materialColors.insert(colors.begin(), colors.end());
+        } else if (keyword == "usemtl") {
+            in >> material;
+        } else if (keyword == "f") {
+            std::vector<Vertex> polygon;
+            bool hasNormals = true;
+            std::string token;
+            while (in >> token) {
+                int vi = 0;
+                int ti = 0;
+                int ni = 0;
+                const std::size_t a = token.find('/');
+                vi = std::stoi(token.substr(0, a));
+                if (a != std::string::npos) {
+                    const std::size_t b = token.find('/', a + 1);
+                    const std::string t = token.substr(a + 1,
+                        b == std::string::npos ? std::string::npos : b - a - 1);
+                    if (!t.empty()) {
+                        ti = std::stoi(t);
+                    }
+                    if (b != std::string::npos && b + 1 < token.size()) {
+                        ni = std::stoi(token.substr(b + 1));
+                    }
+                }
+                Vertex vertex;
+                vertex.position = positions.at(
+                    static_cast<std::size_t>(resolve(vi, positions.size())));
+                if (ti != 0) {
+                    vertex.uv = uvs.at(static_cast<std::size_t>(resolve(ti, uvs.size())));
+                }
+                if (ni != 0) {
+                    vertex.normal = normals.at(
+                        static_cast<std::size_t>(resolve(ni, normals.size())));
+                } else {
+                    hasNormals = false;
+                }
+                vertex.joints = {0, 0, 0, 0};
+                vertex.weights = {1.0f, 0.0f, 0.0f, 0.0f};
+                polygon.push_back(vertex);
+                model.boundsMin = glm::min(model.boundsMin, vertex.position);
+                model.boundsMax = glm::max(model.boundsMax, vertex.position);
+            }
+            if (polygon.size() < 3) {
+                continue;
+            }
+            if (byMaterial.find(material) == byMaterial.end()) {
+                materialOrder.push_back(material);
+            }
+            std::vector<Vertex>& target = byMaterial[material];
+            // Fan-triangulate quads and larger polygons.
+            for (std::size_t i = 1; i + 1 < polygon.size(); ++i) {
+                std::array<Vertex, 3> triangle{polygon[0], polygon[i], polygon[i + 1]};
+                if (!hasNormals) {
+                    const glm::vec3 n = glm::cross(
+                        triangle[1].position - triangle[0].position,
+                        triangle[2].position - triangle[0].position);
+                    const glm::vec3 flat = glm::length(n) > 1e-12f
+                        ? glm::normalize(n) : glm::vec3(0.0f, 1.0f, 0.0f);
+                    for (Vertex& v : triangle) {
+                        v.normal = flat;
+                    }
+                }
+                target.insert(target.end(), triangle.begin(), triangle.end());
+            }
+        }
+    }
+
+    for (const std::string& name : materialOrder) {
+        const std::vector<Vertex>& vertices = byMaterial[name];
+        std::vector<std::uint32_t> indices(vertices.size());
+        for (std::size_t i = 0; i < indices.size(); ++i) {
+            indices[i] = static_cast<std::uint32_t>(i);
+        }
+        ModelPart part;
+        uploadMesh(part.mesh, vertices, indices);
+        const auto color = materialColors.find(name);
+        if (color != materialColors.end()) {
+            part.color = color->second;
+        }
+        model.parts.push_back(part);
+    }
+    if (model.parts.empty()) {
+        throw std::runtime_error("Model has no faces: " + path);
+    }
+    return model;
+}
+
+void loadTreeModels()
+{
+    const std::string folder = findAssetDirectory() + "/trees/";
+    for (const char* name : {
+             "tree_blocks_dark.obj", "tree_cone_dark.obj",
+             "tree_default_dark.obj", "tree_detailed_dark.obj",
+             "tree_fat_darkh.obj", "tree_oak_dark.obj"}) {
+        gTreeModels.push_back(loadObjModel(folder + name));
+    }
+}
+
+// Places one tree: picks a model, scales it to a random height, rotates it,
+// and stands it on the ground with its trunk centred on `ground`.
+SceneObject makeTree(std::mt19937& random, const glm::vec2& ground)
+{
+    std::uniform_int_distribution<int> pick(
+        0, static_cast<int>(gTreeModels.size()) - 1);
+    std::uniform_real_distribution<float> heightRange(kTreeMinHeight, kTreeMaxHeight);
+    std::uniform_real_distribution<float> spin(0.0f, 2.0f * kPi);
+    std::uniform_real_distribution<float> shade(0.85f, 1.1f);
+
+    SceneObject tree{};
+    tree.model = pick(random);
+    const Model& model = gTreeModels[static_cast<std::size_t>(tree.model)];
+    const glm::vec3 size = model.boundsMax - model.boundsMin;
+    const float scale = heightRange(random) / std::max(size.y, 1e-3f);
+    const glm::vec3 pivot(
+        (model.boundsMin.x + model.boundsMax.x) * 0.5f,
+        model.boundsMin.y,
+        (model.boundsMin.z + model.boundsMax.z) * 0.5f);
+
+    glm::mat4 transform = glm::translate(glm::mat4(1.0f),
+        glm::vec3(ground.x, 0.0f, ground.y));
+    transform = glm::rotate(transform, spin(random), glm::vec3(0.0f, 1.0f, 0.0f));
+    transform = glm::scale(transform, glm::vec3(scale));
+    transform = glm::translate(transform, -pivot);
+    tree.modelTransform = transform;
+
+    // Collision box: the canopy footprint (any rotation), slightly shrunk so
+    // the camera only pulls in when it would really be inside the leaves.
+    const float footprint = std::max(size.x, size.z) * scale * 0.7f;
+    tree.position = {ground.x, size.y * scale * 0.5f, ground.y};
+    tree.scale = {footprint, size.y * scale, footprint};
+    const float tint = shade(random);
+    tree.tint = glm::vec3(tint);
+    return tree;
+}
+
+void drawModel(const Program& program, const Model& model,
+    const glm::mat4& transform, const glm::vec3& tint, bool shadowPass)
+{
+    glUniformMatrix4fv(program.model, 1, GL_FALSE, glm::value_ptr(transform));
+    glUniform1i(program.skinned, GL_FALSE);
+    if (!shadowPass) {
+        const glm::mat3 normalMatrix = glm::inverseTranspose(glm::mat3(transform));
+        glUniformMatrix3fv(program.normalMatrix, 1, GL_FALSE,
+            glm::value_ptr(normalMatrix));
+        glUniform1f(program.tiling, 1.0f);
+        glUniform2f(program.textureOffset, 0.0f, 0.0f);
+        glUniform1f(program.emissive, 0.0f);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, gSunTexture);   // plain white texture
+    }
+    for (const ModelPart& part : model.parts) {
+        if (!shadowPass) {
+            const glm::vec3 color = part.color * tint;
+            glUniform3fv(program.tint, 1, glm::value_ptr(color));
+        }
+        glBindVertexArray(part.mesh.vao);
+        glDrawElements(GL_TRIANGLES, part.mesh.indexCount, GL_UNSIGNED_INT, nullptr);
+    }
+}
+
 void updateCityChunks()
 {
     const std::int64_t centerX = static_cast<std::int64_t>(std::floor(
@@ -689,29 +997,27 @@ void updateCityChunks()
                 static_cast<std::uint32_t>(chunkX) * 0x9E3779B9u
                 ^ static_cast<std::uint32_t>(chunkZ) * 0x85EBCA6Bu;
             std::mt19937 random(seed);
-            std::uniform_real_distribution<float> height(2.2f, 6.4f);
-            std::uniform_real_distribution<float> width(3.0f, 4.4f);
-            std::uniform_real_distribution<float> shade(0.78f, 1.12f);
+            std::uniform_real_distribution<float> chance(0.0f, 1.0f);
+            const float cell = static_cast<float>(kCityChunkSize) / kTreeCellsPerChunk;
+            std::uniform_real_distribution<float> jitter(cell * 0.2f, cell * 0.8f);
             const float chunkOriginX =
                 static_cast<float>(chunkX) * static_cast<float>(kCityChunkSize);
             const float chunkOriginZ =
                 static_cast<float>(chunkZ) * static_cast<float>(kCityChunkSize);
 
-            for (int xSlot = 0; xSlot < 2; ++xSlot) {
-                for (int zSlot = 0; zSlot < 2; ++zSlot) {
-                    const float h = height(random);
-                    const float w = width(random);
-                    const float d = width(random);
-                    const float tint = shade(random);
-                    gBuildings.push_back({
-                        {chunkOriginX + (xSlot == 0 ? 6.0f : 18.0f),
-                            h * 0.5f,
-                            chunkOriginZ + (zSlot == 0 ? 6.0f : 18.0f)},
-                        {w, h, d},
-                        {tint, tint * 0.94f, tint * 0.84f},
-                        std::max(w, d) * 0.65f,
-                        1
-                    });
+            for (int xCell = 0; xCell < kTreeCellsPerChunk; ++xCell) {
+                for (int zCell = 0; zCell < kTreeCellsPerChunk; ++zCell) {
+                    // Draw every random number even when skipping, so a
+                    // chunk always generates the same forest.
+                    const bool place = chance(random) < kTreeDensity;
+                    const glm::vec2 ground(
+                        chunkOriginX + xCell * cell + jitter(random),
+                        chunkOriginZ + zCell * cell + jitter(random));
+                    std::mt19937 treeRandom(static_cast<std::uint32_t>(random()));
+                    if (!place || glm::length(ground) < kTreeClearRadius) {
+                        continue;
+                    }
+                    gBuildings.push_back(makeTree(treeRandom, ground));
                 }
             }
         }
@@ -1039,10 +1345,24 @@ void renderSceneObjects(const Program& program, bool shadowPass,
     drawCube(program, boxModel(ground), shadowPass, ground.texture,
         ground.tint, ground.textureTiling, 0.0f, groundTextureOffset);
 
-    for (const SceneObject& building : gBuildings) {
-        drawCube(program, boxModel(building), shadowPass, building.texture,
-            building.tint, building.textureTiling);
+    // Trees: skip ones hidden by fog (and, for the shadow map, ones outside
+    // the area it covers). Culling is off because leaves can be single-sided.
+    glDisable(GL_CULL_FACE);
+    const float drawDistance = shadowPass ? kTreeShadowDistance : kTreeDrawDistance;
+    for (const SceneObject& object : gBuildings) {
+        if (glm::length(glm::vec2(object.position.x, object.position.z)
+                - gCharacterPosition) > drawDistance) {
+            continue;
+        }
+        if (object.model >= 0) {
+            drawModel(program, gTreeModels[static_cast<std::size_t>(object.model)],
+                object.modelTransform, object.tint, shadowPass);
+        } else {
+            drawCube(program, boxModel(object), shadowPass, object.texture,
+                object.tint, object.textureTiling);
+        }
     }
+    glEnable(GL_CULL_FACE);
 
     if (!shadowPass) {
         drawTrail(program);
@@ -1424,6 +1744,11 @@ void cleanup()
     destroyMesh(gCharacter);
     destroyMesh(gSun);
     destroyMesh(gTrailMesh);
+    for (Model& model : gTreeModels) {
+        for (ModelPart& part : model.parts) {
+            destroyMesh(part.mesh);
+        }
+    }
     glDeleteProgram(gSceneProgram.id);
     glDeleteProgram(gDepthProgram.id);
     glDeleteProgram(gPost.aoProgram);
@@ -1498,6 +1823,7 @@ int main()
         gWallTexture = createProceduralTexture(false);
         gSunTexture = createSunTexture();
         createShadowBuffer();
+        loadTreeModels();
         updateCityChunks();
         recordTrailPosition();
         updateTrailMesh();
