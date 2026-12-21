@@ -50,6 +50,7 @@ constexpr float kTreeDensity = 0.7f;
 constexpr float kTreeMinHeight = 3.5f;
 constexpr float kTreeMaxHeight = 6.5f;
 constexpr float kTreeClearRadius = 3.0f;   // keep the spawn point clear
+constexpr float kCharacterCollisionRadius = 0.36f;
 constexpr float kTreeDrawDistance = 70.0f;  // fog hides everything past ~60 m
 constexpr float kTreeShadowDistance = 30.0f; // shadow map covers +-21 m
 // The trail traces the full path from the starting point to the character.
@@ -85,6 +86,7 @@ struct SceneObject {
     // the camera collision uses.
     int model = -1;
     glm::mat4 modelTransform{1.0f};
+    float collisionRadius = 0.0f;
 };
 
 // A model loaded from an .obj file: one mesh per material, each drawn with
@@ -945,6 +947,7 @@ SceneObject makeTree(std::mt19937& random, const glm::vec2& ground)
     const float footprint = std::max(size.x, size.z) * scale * 0.7f;
     tree.position = {ground.x, size.y * scale * 0.5f, ground.y};
     tree.scale = {footprint, size.y * scale, footprint};
+    tree.collisionRadius = std::max(0.2f, footprint * 0.18f);
     const float tint = shade(random);
     tree.tint = glm::vec3(tint);
     return tree;
@@ -1486,7 +1489,45 @@ void updateCharacter(float deltaTime)
     if (moving) {
         const glm::vec2 forward(
             -std::sin(gCharacterYaw), -std::cos(gCharacterYaw));
-        gCharacterPosition += forward * (movement * 3.5f * deltaTime);
+        const glm::vec2 displacement = forward * (movement * 3.5f * deltaTime);
+        const int stepCount = std::max(1, static_cast<int>(
+            std::ceil(glm::length(displacement) / 0.08f)));
+        const glm::vec2 step = displacement / static_cast<float>(stepCount);
+
+        const auto collidesWithTree = [](const glm::vec2& position) {
+            for (const SceneObject& tree : gBuildings) {
+                const glm::vec2 treePosition(tree.position.x, tree.position.z);
+                const float minimumDistance =
+                    kCharacterCollisionRadius + tree.collisionRadius;
+                const glm::vec2 offset = position - treePosition;
+                if (glm::dot(offset, offset)
+                    < minimumDistance * minimumDistance) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        for (int i = 0; i < stepCount; ++i) {
+            const glm::vec2 candidate = gCharacterPosition + step;
+            if (!collidesWithTree(candidate)) {
+                gCharacterPosition = candidate;
+                continue;
+            }
+
+            // Resolve axes separately so the character can slide along a
+            // tree instead of getting stuck against its collision circle.
+            const glm::vec2 alongX =
+                gCharacterPosition + glm::vec2(step.x, 0.0f);
+            if (!collidesWithTree(alongX)) {
+                gCharacterPosition = alongX;
+            }
+            const glm::vec2 alongZ =
+                gCharacterPosition + glm::vec2(0.0f, step.y);
+            if (!collidesWithTree(alongZ)) {
+                gCharacterPosition = alongZ;
+            }
+        }
     }
 
     const float targetWalkAmount = gAnimating && moving ? 1.0f : 0.0f;
