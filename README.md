@@ -15,7 +15,6 @@ textures in this project are generated at runtime; no lab assets are required.
   directional light, opposite the cast-shadow direction; its emission feeds bloom.
 - A walking character with a nine-joint hierarchy. Vertex joint indices and
   weights are evaluated in the vertex shader for GPU skinning.
-- A moving, rotating beacon that also casts a shadow.
 - A line of glowing ground markers records the character's path in a 0.2 m-
   sampled ring buffer; distance fog fades city geometry into the sky color to
   soften streamed-chunk pop-in.

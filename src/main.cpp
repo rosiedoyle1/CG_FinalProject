@@ -6,6 +6,17 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+// stb_image (public domain, one header) loads the character skin PNG. Put
+// stb_image.h next to main.cpp. Without it the built-in skin is used.
+#if __has_include("stb_image.h")
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#include "stb_image.h"
+#define CG_HAS_STB_IMAGE 1
+#else
+#define CG_HAS_STB_IMAGE 0
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -204,6 +215,9 @@ PostProcessing gPost;
 GLuint gGroundTexture = 0;
 GLuint gWallTexture = 0;
 GLuint gSunTexture = 0;
+// Character skin in the standard Minecraft layout (64x64, or legacy 64x32).
+GLuint gSkinTexture = 0;
+glm::vec2 gSkinSize{64.0f, 64.0f};
 GLuint gShadowFramebuffer = 0;
 GLuint gShadowTexture = 0;
 std::vector<SceneObject> gBuildings;
@@ -536,6 +550,68 @@ void createTrailMesh()
     uploadMesh(gTrailMesh, {}, {});
 }
 
+// ---------------------------------------------------------------------------
+// Character skin mapping
+// ---------------------------------------------------------------------------
+// Pixel rectangles (x0, y0, x1, y1), measured from the top-left of the skin
+// image, for the six faces in appendBox's order: +Z (back), -Z (front),
+// +X (character's right), -X (character's left), +Y (top), -Y (bottom).
+// The character faces -Z, so its right-hand side is +X.
+using SkinRects = std::array<glm::vec4, 6>;
+
+// Standard skin layout for a box of w x h x d pixels whose net starts at
+// (u, v). rowStart/rowEnd select a horizontal slice of the side faces, which
+// is how one 12-pixel limb is split across the upper and lower boxes.
+SkinRects skinNet(float u, float v, float w, float h, float d,
+    float rowStart = 0.0f, float rowEnd = -1.0f)
+{
+    if (rowEnd < 0.0f) {
+        rowEnd = h;
+    }
+    const float top = v + d + rowStart;
+    const float bottom = v + d + rowEnd;
+    return {{
+        {u + d + w + d, top, u + d + w + d + w, bottom},   // back
+        {u + d, top, u + d + w, bottom},                   // front
+        {u, top, u + d, bottom},                           // right side
+        {u + d + w, top, u + d + w + d, bottom},           // left side
+        {u + d, v, u + d + w, v + d},                      // top
+        {u + d + w, v, u + d + w + w, v + d}               // bottom
+    }};
+}
+
+// Same as appendBox, but each face shows its own rectangle of the skin.
+// UVs are worked out from each face's "right" and "up" directions as seen
+// from outside the box, so nothing appears mirrored.
+void appendSkinnedBox(std::vector<Vertex>& vertices,
+    std::vector<std::uint32_t>& indices, const glm::vec3& center,
+    const glm::vec3& size, std::uint32_t joint, const SkinRects& rects)
+{
+    const std::size_t first = vertices.size();
+    appendBox(vertices, indices, center, size, joint);
+    const std::array<glm::vec3, 6> rights{
+        glm::vec3(1, 0, 0), glm::vec3(-1, 0, 0),
+        glm::vec3(0, 0, -1), glm::vec3(0, 0, 1),
+        glm::vec3(-1, 0, 0), glm::vec3(-1, 0, 0)};
+    const std::array<glm::vec3, 6> ups{
+        glm::vec3(0, 1, 0), glm::vec3(0, 1, 0),
+        glm::vec3(0, 1, 0), glm::vec3(0, 1, 0),
+        glm::vec3(0, 0, 1), glm::vec3(0, 0, -1)};
+    constexpr float inset = 0.02f;   // keeps nearest sampling off the edges
+    for (std::size_t face = 0; face < 6; ++face) {
+        const glm::vec4 r = rects[face];
+        for (std::size_t corner = 0; corner < 4; ++corner) {
+            Vertex& vertex = vertices[first + face * 4 + corner];
+            const glm::vec3 local = (vertex.position - center) / size;  // -0.5..0.5
+            const float s = glm::dot(local, rights[face]) + 0.5f;
+            const float t = glm::dot(local, ups[face]) + 0.5f;
+            const float x = glm::mix(r.x + inset, r.z - inset, s);
+            const float y = glm::mix(r.w - inset, r.y + inset, t);  // image y grows downwards
+            vertex.uv = {x / gSkinSize.x, y / gSkinSize.y};
+        }
+    }
+}
+
 void createMeshes()
 {
     std::vector<Vertex> cubeVertices;
@@ -583,18 +659,47 @@ void createMeshes()
 
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices;
-    appendBox(vertices, indices, {0.0f, 1.18f, 0.0f}, {0.78f, 0.82f, 0.38f}, 0);
-    appendBox(vertices, indices, {0.0f, 1.86f, 0.0f}, {0.52f, 0.52f, 0.48f}, 0);
-    appendBox(vertices, indices, {-0.39f, 1.22f, 0.0f}, {0.25f, 0.52f, 0.28f}, 1);
-    appendBox(vertices, indices, {-0.39f, 0.76f, 0.0f}, {0.22f, 0.42f, 0.24f}, 2);
-    appendBox(vertices, indices, {0.39f, 1.22f, 0.0f}, {0.25f, 0.52f, 0.28f}, 3);
-    appendBox(vertices, indices, {0.39f, 0.76f, 0.0f}, {0.22f, 0.42f, 0.24f}, 4);
-    appendBox(vertices, indices, {-0.21f, 0.56f, 0.0f}, {0.30f, 0.55f, 0.32f}, 5);
-    appendBox(vertices, indices, {-0.21f, 0.20f, 0.02f}, {0.26f, 0.44f, 0.30f}, 6);
-    appendBox(vertices, indices, {-0.21f, 0.035f, -0.09f}, {0.30f, 0.13f, 0.48f}, 6);
-    appendBox(vertices, indices, {0.21f, 0.56f, 0.0f}, {0.30f, 0.55f, 0.32f}, 7);
-    appendBox(vertices, indices, {0.21f, 0.20f, 0.02f}, {0.26f, 0.44f, 0.30f}, 8);
-    appendBox(vertices, indices, {0.21f, 0.035f, -0.09f}, {0.30f, 0.13f, 0.48f}, 8);
+    // Skin regions. Arms and legs are 4x12x4 pixel limbs; each is split
+    // between an upper and a lower box. Legacy 64x32 skins have no separate
+    // left limbs, so they reuse the right ones.
+    const bool legacySkin = gSkinSize.y < 64.0f;
+    const glm::vec2 rightArm(40, 16);
+    const glm::vec2 leftArm = legacySkin ? rightArm : glm::vec2(32, 48);
+    const glm::vec2 rightLeg(0, 16);
+    const glm::vec2 leftLeg = legacySkin ? rightLeg : glm::vec2(16, 48);
+    const auto limb = [](const glm::vec2& at, float rowStart, float rowEnd) {
+        return skinNet(at.x, at.y, 4, 12, 4, rowStart, rowEnd);
+    };
+
+    // Torso and head (joint 0).
+    appendSkinnedBox(vertices, indices, {0.0f, 1.18f, 0.0f}, {0.78f, 0.82f, 0.38f}, 0,
+        skinNet(16, 16, 8, 12, 4));
+    appendSkinnedBox(vertices, indices, {0.0f, 1.86f, 0.0f}, {0.52f, 0.52f, 0.48f}, 0,
+        skinNet(0, 0, 8, 8, 8));
+    // Character's left arm (-X): upper arm, forearm.
+    appendSkinnedBox(vertices, indices, {-0.39f, 1.22f, 0.0f}, {0.25f, 0.52f, 0.28f}, 1,
+        limb(leftArm, 0, 6));
+    appendSkinnedBox(vertices, indices, {-0.39f, 0.76f, 0.0f}, {0.22f, 0.42f, 0.24f}, 2,
+        limb(leftArm, 6, 12));
+    // Character's right arm (+X).
+    appendSkinnedBox(vertices, indices, {0.39f, 1.22f, 0.0f}, {0.25f, 0.52f, 0.28f}, 3,
+        limb(rightArm, 0, 6));
+    appendSkinnedBox(vertices, indices, {0.39f, 0.76f, 0.0f}, {0.22f, 0.42f, 0.24f}, 4,
+        limb(rightArm, 6, 12));
+    // Character's left leg (-X): thigh, shin, foot.
+    appendSkinnedBox(vertices, indices, {-0.21f, 0.56f, 0.0f}, {0.30f, 0.55f, 0.32f}, 5,
+        limb(leftLeg, 0, 6));
+    appendSkinnedBox(vertices, indices, {-0.21f, 0.20f, 0.02f}, {0.26f, 0.44f, 0.30f}, 6,
+        limb(leftLeg, 6, 10));
+    appendSkinnedBox(vertices, indices, {-0.21f, 0.035f, -0.09f}, {0.30f, 0.13f, 0.48f}, 6,
+        limb(leftLeg, 10, 12));
+    // Character's right leg (+X).
+    appendSkinnedBox(vertices, indices, {0.21f, 0.56f, 0.0f}, {0.30f, 0.55f, 0.32f}, 7,
+        limb(rightLeg, 0, 6));
+    appendSkinnedBox(vertices, indices, {0.21f, 0.20f, 0.02f}, {0.26f, 0.44f, 0.30f}, 8,
+        limb(rightLeg, 6, 10));
+    appendSkinnedBox(vertices, indices, {0.21f, 0.035f, -0.09f}, {0.30f, 0.13f, 0.48f}, 8,
+        limb(rightLeg, 10, 12));
     uploadMesh(gCharacter, vertices, indices);
     gCharacterBindVertices = vertices;
     gCharacterPosedVertices = vertices;
@@ -904,6 +1009,127 @@ Model loadObjModel(const std::string& path)
     return model;
 }
 
+// Built-in skin used when src/assets/skin.png is missing: a face, dark hoodie,
+// jeans and white trainers, painted straight into the standard 64x64 layout.
+std::vector<std::uint8_t> createDefaultSkinPixels()
+{
+    constexpr int size = 64;
+    std::vector<std::uint8_t> pixels(size * size * 4, 0);
+    const auto set = [&](int x, int y, glm::ivec3 c) {
+        const std::size_t o = static_cast<std::size_t>((y * size + x) * 4);
+        pixels[o] = static_cast<std::uint8_t>(c.r);
+        pixels[o + 1] = static_cast<std::uint8_t>(c.g);
+        pixels[o + 2] = static_cast<std::uint8_t>(c.b);
+        pixels[o + 3] = 255;
+    };
+    const auto fill = [&](const glm::vec4& r, glm::ivec3 c) {
+        for (int y = static_cast<int>(r.y); y < static_cast<int>(r.w); ++y) {
+            for (int x = static_cast<int>(r.x); x < static_cast<int>(r.z); ++x) {
+                set(x, y, c);
+            }
+        }
+    };
+    const glm::ivec3 skin(224, 172, 140);
+    const glm::ivec3 hair(70, 45, 30);
+    const glm::ivec3 hoodie(52, 58, 78);
+    const glm::ivec3 hoodieDark(40, 44, 60);
+    const glm::ivec3 jeans(58, 90, 140);
+    const glm::ivec3 shoe(235, 235, 235);
+    const glm::ivec3 sole(90, 90, 90);
+
+    // Head: skin all round, hair on top, back and upper sides, and a fringe.
+    const SkinRects head = skinNet(0, 0, 8, 8, 8);
+    for (const glm::vec4& r : head) fill(r, skin);
+    fill(head[4], hair);
+    fill(head[0], hair);
+    fill({head[2].x, head[2].y, head[2].z, head[2].y + 3}, hair);
+    fill({head[3].x, head[3].y, head[3].z, head[3].y + 3}, hair);
+    const glm::vec4 face = head[1];   // front: x 8..16, y 8..16
+    fill({face.x, face.y, face.z, face.y + 2}, hair);
+    // Eyes (white + pupil), eyebrows, mouth.
+    for (int side = 0; side < 2; ++side) {
+        const int ex = static_cast<int>(face.x) + (side == 0 ? 1 : 5);
+        const int ey = static_cast<int>(face.y) + 4;
+        // White on the outside, pupil on the inside of each eye.
+        set(side == 0 ? ex : ex + 1, ey, {255, 255, 255});
+        set(side == 0 ? ex + 1 : ex, ey, {40, 70, 120});
+        set(ex, ey - 1, hair);
+        set(ex + 1, ey - 1, hair);
+    }
+    for (int x = 3; x < 5; ++x) set(static_cast<int>(face.x) + x, static_cast<int>(face.y) + 6, {150, 80, 70});
+
+    // Torso: hoodie, darker back and sides, lighter zip down the front.
+    const SkinRects body = skinNet(16, 16, 8, 12, 4);
+    for (const glm::vec4& r : body) fill(r, hoodieDark);
+    fill(body[1], hoodie);
+    for (int y = static_cast<int>(body[1].y); y < static_cast<int>(body[1].w); ++y) {
+        set(static_cast<int>(body[1].x) + 4, y, {150, 150, 160});
+    }
+
+    // Arms: hoodie sleeves, skin for the hands (bottom 2 rows).
+    for (const glm::vec2 at : {glm::vec2(40, 16), glm::vec2(32, 48)}) {
+        const SkinRects arm = skinNet(at.x, at.y, 4, 12, 4);
+        for (const glm::vec4& r : arm) fill(r, hoodie);
+        for (int f = 0; f < 4; ++f) fill({arm[f].x, arm[f].w - 2, arm[f].z, arm[f].w}, skin);
+        fill(arm[5], skin);
+    }
+
+    // Legs: jeans, trainers on the bottom 2 rows, grey sole.
+    for (const glm::vec2 at : {glm::vec2(0, 16), glm::vec2(16, 48)}) {
+        const SkinRects leg = skinNet(at.x, at.y, 4, 12, 4);
+        for (const glm::vec4& r : leg) fill(r, jeans);
+        for (int f = 0; f < 4; ++f) fill({leg[f].x, leg[f].w - 2, leg[f].z, leg[f].w}, shoe);
+        fill(leg[5], sole);
+    }
+    return pixels;
+}
+
+// Loads src/assets/skin.png if it exists (and stb_image.h is available);
+// otherwise uses the built-in skin. Sets gSkinSize, which the character's
+// UVs depend on, so call this before createMeshes().
+void loadCharacterSkin()
+{
+    std::vector<std::uint8_t> pixels;
+    int width = 64;
+    int height = 64;
+#if CG_HAS_STB_IMAGE
+    std::string path;
+    try {
+        path = findAssetDirectory() + "/skin.png";
+    } catch (const std::exception&) {
+        path = "src/assets/skin.png";
+    }
+    int channels = 0;
+    if (std::uint8_t* data = stbi_load(path.c_str(), &width, &height, &channels, 4)) {
+        if (width == 64 && (height == 64 || height == 32)) {
+            pixels.assign(data, data + width * height * 4);
+            std::cout << "Loaded character skin " << path << '\n';
+        } else {
+            std::cerr << "Skin " << path << " is " << width << 'x' << height
+                      << "; expected 64x64 or 64x32. Using the built-in skin.\n";
+        }
+        stbi_image_free(data);
+    }
+#endif
+    if (pixels.empty()) {
+        width = 64;
+        height = 64;
+        pixels = createDefaultSkinPixels();
+    }
+    gSkinSize = {static_cast<float>(width), static_cast<float>(height)};
+
+    glGenTextures(1, &gSkinTexture);
+    glBindTexture(GL_TEXTURE_2D, gSkinTexture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0,
+        GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    // Nearest filtering keeps the pixel-art skin crisp.
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
+
 void loadTreeModels()
 {
     const std::string folder = findAssetDirectory() + "/trees/";
@@ -1135,12 +1361,12 @@ void drawCharacter(const Program& program, const glm::mat4& model,
         const glm::mat3 normalMatrix = glm::inverseTranspose(glm::mat3(model));
         glUniformMatrix3fv(program.normalMatrix, 1, GL_FALSE,
             glm::value_ptr(normalMatrix));
-        glUniform3f(program.tint, 0.82f, 0.96f, 1.0f);
+        glUniform3f(program.tint, 1.0f, 1.0f, 1.0f);   // show the skin's own colours
         glUniform1f(program.tiling, 1.0f);
         glUniform2f(program.textureOffset, 0.0f, 0.0f);
         glUniform1f(program.emissive, 0.0f);
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, gWallTexture);
+        glBindTexture(GL_TEXTURE_2D, gSkinTexture);
     }
     glBindVertexArray(gCharacter.vao);
     glDrawElements(GL_TRIANGLES, gCharacter.indexCount, GL_UNSIGNED_INT, nullptr);
@@ -1330,7 +1556,7 @@ void drawSun(const Program& program)
 }
 
 void renderSceneObjects(const Program& program, bool shadowPass,
-    const glm::mat4& lightViewProjection, double time)
+    const glm::mat4& lightViewProjection)
 {
     glUniformMatrix4fv(program.lightViewProjection, 1, GL_FALSE,
         glm::value_ptr(lightViewProjection));
@@ -1370,19 +1596,6 @@ void renderSceneObjects(const Program& program, bool shadowPass,
     if (!shadowPass) {
         drawTrail(program);
     }
-
-    const glm::vec3 beaconPosition(
-        gCharacterPosition.x + std::sin(static_cast<float>(time) * 0.75f) * 3.1f,
-        2.4f + std::sin(static_cast<float>(time) * 2.1f) * 0.28f,
-        gCharacterPosition.y - 2.0f
-            + std::cos(static_cast<float>(time) * 0.75f) * 1.8f);
-    glm::mat4 beaconModel(1.0f);
-    beaconModel = glm::translate(beaconModel, beaconPosition);
-    beaconModel = glm::rotate(beaconModel, static_cast<float>(time) * 0.8f,
-        glm::vec3(0.0f, 1.0f, 0.0f));
-    beaconModel = glm::scale(beaconModel, glm::vec3(0.42f));
-    drawCube(program, beaconModel, shadowPass, 1,
-        {0.18f, 0.74f, 1.0f}, 1.0f, shadowPass ? 0.0f : 2.2f);
 
     if (!shadowPass) {
         drawSun(program);
@@ -1715,7 +1928,7 @@ void renderPostProcessing(const glm::mat4& projection)
     glEnable(GL_DEPTH_TEST);
 }
 
-void renderFrame(double time)
+void renderFrame()
 {
     const glm::vec3 lightDirection = -sunDirection();
     const glm::vec3 shadowTarget(
@@ -1740,7 +1953,7 @@ void renderFrame(double time)
     glBindFramebuffer(GL_FRAMEBUFFER, gShadowFramebuffer);
     glClear(GL_DEPTH_BUFFER_BIT);
     glUseProgram(gDepthProgram.id);
-    renderSceneObjects(gDepthProgram, true, lightViewProjection, time);
+    renderSceneObjects(gDepthProgram, true, lightViewProjection);
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, gPost.width, gPost.height);
@@ -1768,7 +1981,7 @@ void renderFrame(double time)
     glUniform1i(gSceneProgram.shadowMap, 1);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, gShadowTexture);
-    renderSceneObjects(gSceneProgram, false, lightViewProjection, time);
+    renderSceneObjects(gSceneProgram, false, lightViewProjection);
     renderPostProcessing(projection);
 }
 
@@ -1798,6 +2011,7 @@ void cleanup()
     glDeleteTextures(1, &gGroundTexture);
     glDeleteTextures(1, &gWallTexture);
     glDeleteTextures(1, &gSunTexture);
+    glDeleteTextures(1, &gSkinTexture);
     glDeleteTextures(1, &gShadowTexture);
     glDeleteTextures(1, &gPost.sceneColor);
     glDeleteTextures(1, &gPost.sceneNormal);
@@ -1859,6 +2073,7 @@ int main()
         gSceneProgram = createSceneProgram();
         gDepthProgram = createDepthProgram();
         createPostProcessingResources();
+        loadCharacterSkin();   // before createMeshes: the UVs use the skin size
         createMeshes();
         gGroundTexture = createProceduralTexture(true);
         gWallTexture = createProceduralTexture(false);
@@ -1876,7 +2091,6 @@ int main()
         double lastFrame = glfwGetTime();
         double fpsWindowStart = lastFrame;
         int framesInWindow = 0;
-        double animationTime = 0.0;
         while (glfwWindowShouldClose(gWindow) == GLFW_FALSE) {
             const double now = glfwGetTime();
             const float deltaTime = static_cast<float>(
@@ -1888,10 +2102,7 @@ int main()
             recordTrailPosition();
             updateFollowCamera(deltaTime);
             updateTrailMesh();
-            if (gAnimating) {
-                animationTime += deltaTime;
-            }
-            renderFrame(animationTime);
+            renderFrame();
             glfwSwapBuffers(gWindow);
             glfwPollEvents();
 
