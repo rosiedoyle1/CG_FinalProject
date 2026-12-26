@@ -62,8 +62,18 @@ constexpr float kTreeMinHeight = 3.5f;
 constexpr float kTreeMaxHeight = 6.5f;
 constexpr float kTreeClearRadius = 3.0f;   // keep the spawn point clear
 constexpr float kCharacterCollisionRadius = 0.36f;
+constexpr int kGrassModelCount = 4;
+constexpr int kLargeStoneModelIndex = kGrassModelCount;
 constexpr float kTreeDrawDistance = 70.0f;  // fog hides everything past ~60 m
 constexpr float kTreeShadowDistance = 30.0f; // shadow map covers +-21 m
+// Puddles: up to kMaxPuddlesPerChunk per chunk, in clearings between trees.
+// They show a planar reflection of the scene and refract the ground below.
+constexpr int kMaxPuddlesPerChunk = 2;
+constexpr float kPuddleMinRadius = 1.0f;
+constexpr float kPuddleMaxRadius = 2.4f;
+constexpr float kPuddleHeight = 0.012f;      // just above the ground surface
+constexpr float kPuddleDrawDistance = 60.0f;
+constexpr float kReflectionDistance = 45.0f; // render the reflection only if a puddle is this close
 // The trail traces the full path from the starting point to the character.
 // A point is recorded every kTrailSpacing metres; points on straight stretches
 // are merged, so a long straight walk costs only a few vertices.
@@ -111,6 +121,31 @@ struct Model {
     std::vector<ModelPart> parts;
     glm::vec3 boundsMin{std::numeric_limits<float>::max()};
     glm::vec3 boundsMax{std::numeric_limits<float>::lowest()};
+};
+
+struct Puddle {
+    glm::vec2 center;
+    float radius = 1.0f;
+    float seed = 0.0f;      // varies the outline shape per puddle
+};
+
+// Shader program for the puddles (shaders/water.vert + water.frag).
+struct WaterProgram {
+    GLuint id = 0;
+    GLint model = -1;
+    GLint viewProjection = -1;
+    GLint reflection = -1;
+    GLint refraction = -1;
+    GLint cameraPosition = -1;
+    GLint lightDirection = -1;
+    GLint viewNormalMatrix = -1;
+    GLint fogColor = -1;
+    GLint fogStart = -1;
+    GLint fogEnd = -1;
+    GLint time = -1;
+    GLint seed = -1;
+    GLint characterPosition = -1;
+    GLint walkAmount = -1;
 };
 
 struct TrailHistory {
@@ -193,6 +228,13 @@ struct PostProcessing {
     int height = 0;
     int halfWidth = 0;
     int halfHeight = 0;
+    // Puddles: the scene mirrored in the ground plane (half resolution), and
+    // a copy of the scene colour for refraction.
+    GLuint reflectionFramebuffer = 0;
+    GLuint reflectionColor = 0;
+    GLuint reflectionDepth = 0;
+    GLuint refractionFramebuffer = 0;
+    GLuint refractionColor = 0;
 };
 
 GLFWwindow* gWindow = nullptr;
@@ -222,6 +264,12 @@ GLuint gShadowFramebuffer = 0;
 GLuint gShadowTexture = 0;
 std::vector<SceneObject> gTrees;
 std::vector<Model> gTreeModels;
+std::vector<SceneObject> gForestProps;
+std::vector<Model> gForestPropModels;
+std::vector<Puddle> gPuddles;
+WaterProgram gWaterProgram;
+GpuMesh gPuddleQuad;
+float gWaterTime = 0.0f;
 int gFramebufferWidth = kWindowWidth;
 int gFramebufferHeight = kWindowHeight;
 bool gFirstMouse = true;
@@ -349,6 +397,29 @@ Program createDepthProgram()
     return program;
 }
 
+WaterProgram createWaterProgram()
+{
+    WaterProgram program;
+    program.id = makeProgram(
+        std::string(CG_SHADER_DIR) + "/water.vert",
+        std::string(CG_SHADER_DIR) + "/water.frag");
+    program.model = uniform(program.id, "uModel");
+    program.viewProjection = uniform(program.id, "uViewProjection");
+    program.reflection = uniform(program.id, "uReflection");
+    program.refraction = uniform(program.id, "uRefraction");
+    program.cameraPosition = uniform(program.id, "uCameraPosition");
+    program.lightDirection = uniform(program.id, "uLightDirection");
+    program.viewNormalMatrix = uniform(program.id, "uViewNormalMatrix");
+    program.fogColor = uniform(program.id, "uFogColor");
+    program.fogStart = uniform(program.id, "uFogStart");
+    program.fogEnd = uniform(program.id, "uFogEnd");
+    program.time = uniform(program.id, "uTime");
+    program.seed = uniform(program.id, "uSeed");
+    program.characterPosition = uniform(program.id, "uCharacterPosition");
+    program.walkAmount = uniform(program.id, "uWalkAmount");
+    return program;
+}
+
 void checkFramebuffer(const char* label)
 {
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
@@ -419,6 +490,25 @@ void resizePostProcessingTargets(int width, int height)
         glDrawBuffer(GL_COLOR_ATTACHMENT0);
         checkFramebuffer("a bloom blur framebuffer");
     }
+    allocateTexture(gPost.reflectionColor, GL_RGBA16F, GL_RGBA, GL_FLOAT,
+        gPost.halfWidth, gPost.halfHeight, GL_LINEAR);
+    allocateTexture(gPost.reflectionDepth, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT,
+        GL_UNSIGNED_INT, gPost.halfWidth, gPost.halfHeight, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, gPost.reflectionFramebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+        GL_TEXTURE_2D, gPost.reflectionColor, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+        GL_TEXTURE_2D, gPost.reflectionDepth, 0);
+    glDrawBuffer(GL_COLOR_ATTACHMENT0);
+    checkFramebuffer("the puddle reflection framebuffer");
+
+    allocateTexture(gPost.refractionColor, GL_RGBA16F, GL_RGBA, GL_FLOAT,
+        gPost.width, gPost.height, GL_LINEAR);
+    glBindFramebuffer(GL_FRAMEBUFFER, gPost.refractionFramebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+        GL_TEXTURE_2D, gPost.refractionColor, 0);
+    glDrawBuffer(GL_COLOR_ATTACHMENT0);
+    checkFramebuffer("the puddle refraction framebuffer");
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
@@ -465,6 +555,11 @@ void createPostProcessingResources()
     glGenTextures(1, &gPost.bloomTexture);
     glGenTextures(static_cast<GLsizei>(gPost.blurTextures.size()),
         gPost.blurTextures.data());
+    glGenFramebuffers(1, &gPost.reflectionFramebuffer);
+    glGenFramebuffers(1, &gPost.refractionFramebuffer);
+    glGenTextures(1, &gPost.reflectionColor);
+    glGenTextures(1, &gPost.reflectionDepth);
+    glGenTextures(1, &gPost.refractionColor);
     resizePostProcessingTargets(gFramebufferWidth, gFramebufferHeight);
 }
 
@@ -704,6 +799,19 @@ void createMeshes()
     gCharacterBindVertices = vertices;
     gCharacterPosedVertices = vertices;
     createTrailMesh();
+
+    // Puddle: a flat 1x1 square facing up; the water shader cuts it into an
+    // irregular blob with soft edges.
+    std::vector<Vertex> quad(4);
+    const std::array<glm::vec2, 4> corners{
+        glm::vec2(-0.5f, 0.5f), glm::vec2(0.5f, 0.5f),
+        glm::vec2(0.5f, -0.5f), glm::vec2(-0.5f, -0.5f)};
+    for (std::size_t i = 0; i < 4; ++i) {
+        quad[i].position = {corners[i].x, 0.0f, corners[i].y};
+        quad[i].normal = {0.0f, 1.0f, 0.0f};
+        quad[i].uv = corners[i] + glm::vec2(0.5f);
+    }
+    uploadMesh(gPuddleQuad, quad, {0, 1, 2, 0, 2, 3});
 }
 
 GLuint createProceduralTexture(bool ground)
@@ -1141,6 +1249,16 @@ void loadTreeModels()
     }
 }
 
+void loadForestPropModels()
+{
+    const std::string folder = findAssetDirectory() + "/trees/";
+    for (const char* name : {
+             "grass.obj", "grass_large.obj", "grass_leafs.obj",
+             "grass_leafsLarge.obj", "stone_largeF.obj", "stone_smallH.obj"}) {
+        gForestPropModels.push_back(loadObjModel(folder + name));
+    }
+}
+
 // Places one tree: picks a model, scales it to a random height, rotates it,
 // and stands it on the ground with its trunk centred on `ground`.
 SceneObject makeTree(std::mt19937& random, const glm::vec2& ground)
@@ -1177,6 +1295,41 @@ SceneObject makeTree(std::mt19937& random, const glm::vec2& ground)
     const float tint = shade(random);
     tree.tint = glm::vec3(tint);
     return tree;
+}
+
+SceneObject makeForestProp(std::mt19937& random, const glm::vec2& ground,
+    int modelIndex)
+{
+    const Model& model = gForestPropModels[static_cast<std::size_t>(modelIndex)];
+    const glm::vec3 size = model.boundsMax - model.boundsMin;
+    std::uniform_real_distribution<float> grassScale(2.5f, 3.5f);
+    std::uniform_real_distribution<float> stoneScale(0.8f, 1.5f);
+    std::uniform_real_distribution<float> spin(0.0f, 2.0f * kPi);
+    std::uniform_real_distribution<float> shade(0.82f, 1.12f);
+
+    const bool grass = modelIndex < kGrassModelCount;
+    const float scale = grass ? grassScale(random) : stoneScale(random);
+    const glm::vec3 pivot(
+        (model.boundsMin.x + model.boundsMax.x) * 0.5f,
+        model.boundsMin.y,
+        (model.boundsMin.z + model.boundsMax.z) * 0.5f);
+    glm::mat4 transform = glm::translate(glm::mat4(1.0f),
+        glm::vec3(ground.x, 0.0f, ground.y));
+    transform = glm::rotate(transform, spin(random), glm::vec3(0.0f, 1.0f, 0.0f));
+    transform = glm::scale(transform, glm::vec3(scale));
+    transform = glm::translate(transform, -pivot);
+
+    SceneObject prop{};
+    prop.model = modelIndex;
+    prop.modelTransform = transform;
+    prop.position = {ground.x, size.y * scale * 0.5f, ground.y};
+    prop.scale = size * scale;
+    prop.collisionRadius = std::max(size.x, size.z) * scale * 0.5f;
+    const float tint = shade(random);
+    prop.tint = grass
+        ? glm::vec3(0.55f, 0.82f, 0.48f) * tint
+        : glm::vec3(0.76f, 0.78f, 0.82f) * tint;
+    return prop;
 }
 
 void drawModel(const Program& program, const Model& model,
@@ -1216,6 +1369,8 @@ void updateForestChunks()
     }
 
     gTrees.clear();
+    gForestProps.clear();
+    gPuddles.clear();
     for (int chunkXOffset = -kForestChunkRadius;
          chunkXOffset <= kForestChunkRadius; ++chunkXOffset) {
         for (int chunkZOffset = -kForestChunkRadius;
@@ -1247,6 +1402,91 @@ void updateForestChunks()
                         continue;
                     }
                     gTrees.push_back(makeTree(treeRandom, ground));
+                }
+            }
+
+            // Low ground props use a separate random stream so adding assets
+            // does not change the established tree layout.
+            std::mt19937 propRandom(seed ^ 0xA511E9B3u);
+            std::uniform_int_distribution<int> grassCount(20, 25);
+            std::uniform_int_distribution<int> stoneCount(1, 3);
+            std::uniform_real_distribution<float> propOffset(
+                1.5f, static_cast<float>(kForestChunkSize) - 1.5f);
+            const auto scatterProps = [&](int count, int firstModel, int lastModel) {
+                std::uniform_int_distribution<int> propModel(firstModel, lastModel);
+                for (int i = 0; i < count; ++i) {
+                    const glm::vec2 ground(
+                        chunkOriginX + propOffset(propRandom),
+                        chunkOriginZ + propOffset(propRandom));
+                    const int modelIndex = propModel(propRandom);
+                    SceneObject prop = makeForestProp(propRandom, ground, modelIndex);
+                    bool clear = glm::length(ground) > kTreeClearRadius + 1.0f;
+                    for (const SceneObject& tree : gTrees) {
+                        if (glm::distance(ground,
+                                glm::vec2(tree.position.x, tree.position.z))
+                            < prop.collisionRadius + tree.collisionRadius + 0.3f) {
+                            clear = false;
+                            break;
+                        }
+                    }
+                    if (clear) {
+                        for (const SceneObject& existing : gForestProps) {
+                            if (glm::distance(ground,
+                                    glm::vec2(existing.position.x, existing.position.z))
+                                < prop.collisionRadius + existing.collisionRadius + 0.3f) {
+                                clear = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (clear) {
+                        gForestProps.push_back(prop);
+                    }
+                }
+            };
+            scatterProps(grassCount(propRandom), 0, kGrassModelCount - 1);
+            scatterProps(stoneCount(propRandom), kLargeStoneModelIndex,
+                static_cast<int>(gForestPropModels.size()) - 1);
+
+            // Puddles, from their own random stream so the trees stay exactly
+            // as before. Kept away from the chunk edge, the spawn point and
+            // tree trunks.
+            std::mt19937 puddleRandom(seed ^ 0x5BD1E995u);
+            std::uniform_int_distribution<int> puddleCount(0, kMaxPuddlesPerChunk);
+            std::uniform_real_distribution<float> puddleSize(kPuddleMinRadius, kPuddleMaxRadius);
+            std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+            const int puddles = puddleCount(puddleRandom);
+            for (int i = 0; i < puddles; ++i) {
+                Puddle puddle;
+                puddle.radius = puddleSize(puddleRandom);
+                const float margin = puddle.radius + 0.5f;
+                const float span = static_cast<float>(kForestChunkSize) - 2.0f * margin;
+                puddle.center = {chunkOriginX + margin + unit(puddleRandom) * span,
+                                 chunkOriginZ + margin + unit(puddleRandom) * span};
+                puddle.seed = unit(puddleRandom) * 100.0f;
+                bool clear = glm::length(puddle.center) > puddle.radius + 1.5f;
+                for (const SceneObject& tree : gTrees) {
+                    if (glm::distance(puddle.center, glm::vec2(tree.position.x, tree.position.z))
+                        < puddle.radius + tree.collisionRadius + 0.4f) {
+                        clear = false;
+                        break;
+                    }
+                }
+                if (clear) {
+                    for (const SceneObject& prop : gForestProps) {
+                        if (prop.model < kGrassModelCount) {
+                            continue;
+                        }
+                        if (glm::distance(puddle.center,
+                                glm::vec2(prop.position.x, prop.position.z))
+                            < puddle.radius + prop.collisionRadius + 0.3f) {
+                            clear = false;
+                            break;
+                        }
+                    }
+                }
+                if (clear) {
+                    gPuddles.push_back(puddle);
                 }
             }
         }
@@ -1556,7 +1796,7 @@ void drawSun(const Program& program)
 }
 
 void renderSceneObjects(const Program& program, bool shadowPass,
-    const glm::mat4& lightViewProjection)
+    const glm::mat4& lightViewProjection, bool skipGround = false)
 {
     glUniformMatrix4fv(program.lightViewProjection, 1, GL_FALSE,
         glm::value_ptr(lightViewProjection));
@@ -1571,8 +1811,12 @@ void renderSceneObjects(const Program& program, bool shadowPass,
         static_cast<float>(std::fmod(
             static_cast<double>(gCharacterPosition.y) * kGroundTextureTiling
                 / kGroundSize, 1.0)));
-    drawCube(program, boxModel(ground), shadowPass, ground.texture,
-        ground.tint, ground.textureTiling, 0.0f, groundTextureOffset);
+    // The reflection pass skips the ground: mirrored, it would sit just
+    // above the water and hide the whole reflection.
+    if (!skipGround) {
+        drawCube(program, boxModel(ground), shadowPass, ground.texture,
+            ground.tint, ground.textureTiling, 0.0f, groundTextureOffset);
+    }
 
     // Trees: skip ones hidden by fog (and, for the shadow map, ones outside
     // the area it covers). Culling is off because leaves can be single-sided.
@@ -1590,6 +1834,15 @@ void renderSceneObjects(const Program& program, bool shadowPass,
             drawCube(program, boxModel(object), shadowPass, object.texture,
                 object.tint, object.textureTiling);
         }
+    }
+    for (const SceneObject& prop : gForestProps) {
+        if (glm::length(glm::vec2(prop.position.x, prop.position.z)
+                - gCharacterPosition) > drawDistance) {
+            continue;
+        }
+        drawModel(program,
+            gForestPropModels[static_cast<std::size_t>(prop.model)],
+            prop.modelTransform, prop.tint, shadowPass);
     }
     glEnable(GL_CULL_FACE);
 
@@ -1707,7 +1960,7 @@ void updateCharacter(float deltaTime)
             std::ceil(glm::length(displacement) / 0.08f)));
         const glm::vec2 step = displacement / static_cast<float>(stepCount);
 
-        const auto collidesWithTree = [](const glm::vec2& position) {
+        const auto collidesWithObstacle = [](const glm::vec2& position) {
             for (const SceneObject& tree : gTrees) {
                 const glm::vec2 treePosition(tree.position.x, tree.position.z);
                 const float minimumDistance =
@@ -1718,26 +1971,39 @@ void updateCharacter(float deltaTime)
                     return true;
                 }
             }
+            for (const SceneObject& prop : gForestProps) {
+                if (prop.model != kLargeStoneModelIndex) {
+                    continue;
+                }
+                const glm::vec2 stonePosition(prop.position.x, prop.position.z);
+                const float minimumDistance =
+                    kCharacterCollisionRadius + prop.collisionRadius;
+                const glm::vec2 offset = position - stonePosition;
+                if (glm::dot(offset, offset)
+                    < minimumDistance * minimumDistance) {
+                    return true;
+                }
+            }
             return false;
         };
 
         for (int i = 0; i < stepCount; ++i) {
             const glm::vec2 candidate = gCharacterPosition + step;
-            if (!collidesWithTree(candidate)) {
+            if (!collidesWithObstacle(candidate)) {
                 gCharacterPosition = candidate;
                 continue;
             }
 
-            // Resolve axes separately so the character can slide along a
-            // tree instead of getting stuck against its collision circle.
+            // Resolve axes separately so the character can slide along an
+            // obstacle instead of getting stuck against its collision circle.
             const glm::vec2 alongX =
                 gCharacterPosition + glm::vec2(step.x, 0.0f);
-            if (!collidesWithTree(alongX)) {
+            if (!collidesWithObstacle(alongX)) {
                 gCharacterPosition = alongX;
             }
             const glm::vec2 alongZ =
                 gCharacterPosition + glm::vec2(0.0f, step.y);
-            if (!collidesWithTree(alongZ)) {
+            if (!collidesWithObstacle(alongZ)) {
                 gCharacterPosition = alongZ;
             }
         }
@@ -1928,6 +2194,64 @@ void renderPostProcessing(const glm::mat4& projection)
     glEnable(GL_DEPTH_TEST);
 }
 
+bool puddleNearby(float distance)
+{
+    for (const Puddle& puddle : gPuddles) {
+        if (glm::distance(puddle.center, gCharacterPosition) < distance + puddle.radius) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Draws every nearby puddle into the scene framebuffer. Reflection and
+// refraction textures must already be filled for this frame.
+void drawPuddles(const glm::mat4& viewProjection, const glm::mat3& viewNormalMatrix,
+    const glm::vec3& cameraPosition)
+{
+    glUseProgram(gWaterProgram.id);
+    glUniformMatrix4fv(gWaterProgram.viewProjection, 1, GL_FALSE,
+        glm::value_ptr(viewProjection));
+    glUniformMatrix3fv(gWaterProgram.viewNormalMatrix, 1, GL_FALSE,
+        glm::value_ptr(viewNormalMatrix));
+    glUniform3fv(gWaterProgram.cameraPosition, 1, glm::value_ptr(cameraPosition));
+    glUniform3fv(gWaterProgram.lightDirection, 1, glm::value_ptr(sunDirection()));
+    glUniform3f(gWaterProgram.fogColor, 0.49f, 0.68f, 0.82f);
+    glUniform1f(gWaterProgram.fogStart, 24.0f);
+    glUniform1f(gWaterProgram.fogEnd, 60.0f);
+    glUniform1f(gWaterProgram.time, gWaterTime);
+    glUniform2fv(gWaterProgram.characterPosition, 1, glm::value_ptr(gCharacterPosition));
+    glUniform1f(gWaterProgram.walkAmount, gCharacterWalkAmount);
+    glUniform1i(gWaterProgram.reflection, 0);
+    glUniform1i(gWaterProgram.refraction, 1);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, gPost.reflectionColor);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, gPost.refractionColor);
+
+    // Soft edges blend into the ground (colour attachment only; the normal
+    // attachment is simply overwritten with the water's normal).
+    glEnablei(GL_BLEND, 0);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    glBindVertexArray(gPuddleQuad.vao);
+    for (const Puddle& puddle : gPuddles) {
+        if (glm::distance(puddle.center, gCharacterPosition) > kPuddleDrawDistance) {
+            continue;
+        }
+        glm::mat4 model = glm::translate(glm::mat4(1.0f),
+            glm::vec3(puddle.center.x, kPuddleHeight, puddle.center.y));
+        model = glm::scale(model, glm::vec3(puddle.radius * 2.0f, 1.0f, puddle.radius * 2.0f));
+        glUniformMatrix4fv(gWaterProgram.model, 1, GL_FALSE, glm::value_ptr(model));
+        glUniform1f(gWaterProgram.seed, puddle.seed);
+        glDrawElements(GL_TRIANGLES, gPuddleQuad.indexCount, GL_UNSIGNED_INT, nullptr);
+    }
+    glEnable(GL_CULL_FACE);
+    glDepthMask(GL_TRUE);
+    glDisablei(GL_BLEND, 0);
+}
+
 void renderFrame()
 {
     const glm::vec3 lightDirection = -sunDirection();
@@ -1955,21 +2279,15 @@ void renderFrame()
     glUseProgram(gDepthProgram.id);
     renderSceneObjects(gDepthProgram, true, lightViewProjection);
 
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, gPost.width, gPost.height);
-    glBindFramebuffer(GL_FRAMEBUFFER, gPost.sceneFramebuffer);
     const GLfloat skyColor[] = {0.49f, 0.68f, 0.82f, 1.0f};
     const GLfloat clearNormal[] = {0.0f, 0.0f, 1.0f, 1.0f};
-    glClearBufferfv(GL_COLOR, 0, skyColor);
-    glClearBufferfv(GL_COLOR, 1, clearNormal);
-    glClear(GL_DEPTH_BUFFER_BIT);
-    glUseProgram(gSceneProgram.id);
     const glm::mat4 viewProjection = projection * view;
-    glUniformMatrix4fv(gSceneProgram.viewProjection, 1, GL_FALSE,
-        glm::value_ptr(viewProjection));
+    const glm::mat3 viewNormalMatrix(view);
+
+    // Uniforms shared by the reflection pass and the main pass.
+    glUseProgram(gSceneProgram.id);
     glUniformMatrix4fv(gSceneProgram.lightViewProjection, 1, GL_FALSE,
         glm::value_ptr(lightViewProjection));
-    const glm::mat3 viewNormalMatrix(view);
     glUniformMatrix3fv(gSceneProgram.viewNormalMatrix, 1, GL_FALSE,
         glm::value_ptr(viewNormalMatrix));
     glUniform3fv(gSceneProgram.cameraPosition, 1, glm::value_ptr(cameraPosition));
@@ -1981,7 +2299,49 @@ void renderFrame()
     glUniform1i(gSceneProgram.shadowMap, 1);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, gShadowTexture);
+
+    // 1. Puddle reflection: the scene mirrored in the ground plane (y = 0).
+    // Rendering with viewProjection * mirror puts every reflected point
+    // exactly where it appears in the water, so the water shader samples
+    // this texture at its own screen position.
+    const bool puddlesVisible = puddleNearby(kReflectionDistance);
+    if (puddlesVisible) {
+        const glm::mat4 mirror = glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, -1.0f, 1.0f));
+        const glm::mat4 reflectedViewProjection = viewProjection * mirror;
+        glBindFramebuffer(GL_FRAMEBUFFER, gPost.reflectionFramebuffer);
+        glViewport(0, 0, gPost.halfWidth, gPost.halfHeight);
+        glClearBufferfv(GL_COLOR, 0, skyColor);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glUniformMatrix4fv(gSceneProgram.viewProjection, 1, GL_FALSE,
+            glm::value_ptr(reflectedViewProjection));
+        glFrontFace(GL_CW);   // the mirror reverses triangle winding
+        renderSceneObjects(gSceneProgram, false, lightViewProjection, true);
+        glFrontFace(GL_CCW);
+    }
+
+    // 2. Main scene.
+    glBindFramebuffer(GL_FRAMEBUFFER, gPost.sceneFramebuffer);
+    glViewport(0, 0, gPost.width, gPost.height);
+    glClearBufferfv(GL_COLOR, 0, skyColor);
+    glClearBufferfv(GL_COLOR, 1, clearNormal);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glUseProgram(gSceneProgram.id);
+    glUniformMatrix4fv(gSceneProgram.viewProjection, 1, GL_FALSE,
+        glm::value_ptr(viewProjection));
     renderSceneObjects(gSceneProgram, false, lightViewProjection);
+
+    // 3. Puddles: copy the scene colour for refraction (a shader can't read
+    // the texture it is drawing into), then draw the water on top.
+    if (puddlesVisible) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, gPost.sceneFramebuffer);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, gPost.refractionFramebuffer);
+        glBlitFramebuffer(0, 0, gPost.width, gPost.height,
+            0, 0, gPost.width, gPost.height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, gPost.sceneFramebuffer);
+        drawPuddles(viewProjection, viewNormalMatrix, cameraPosition);
+    }
+
     renderPostProcessing(projection);
 }
 
@@ -1999,6 +2359,11 @@ void cleanup()
     destroyMesh(gSun);
     destroyMesh(gTrailMesh);
     for (Model& model : gTreeModels) {
+        for (ModelPart& part : model.parts) {
+            destroyMesh(part.mesh);
+        }
+    }
+    for (Model& model : gForestPropModels) {
         for (ModelPart& part : model.parts) {
             destroyMesh(part.mesh);
         }
@@ -2027,6 +2392,13 @@ void cleanup()
     glDeleteFramebuffers(static_cast<GLsizei>(gPost.blurFramebuffers.size()),
         gPost.blurFramebuffers.data());
     glDeleteVertexArrays(1, &gPost.fullscreenVao);
+    destroyMesh(gPuddleQuad);
+    glDeleteProgram(gWaterProgram.id);
+    glDeleteTextures(1, &gPost.reflectionColor);
+    glDeleteTextures(1, &gPost.reflectionDepth);
+    glDeleteTextures(1, &gPost.refractionColor);
+    glDeleteFramebuffers(1, &gPost.reflectionFramebuffer);
+    glDeleteFramebuffers(1, &gPost.refractionFramebuffer);
 }
 
 } // namespace
@@ -2072,6 +2444,7 @@ int main()
 
         gSceneProgram = createSceneProgram();
         gDepthProgram = createDepthProgram();
+        gWaterProgram = createWaterProgram();
         createPostProcessingResources();
         loadCharacterSkin();   // before createMeshes: the UVs use the skin size
         createMeshes();
@@ -2080,6 +2453,7 @@ int main()
         gSunTexture = createSunTexture();
         createShadowBuffer();
         loadTreeModels();
+        loadForestPropModels();
         updateForestChunks();
         recordTrailPosition();
         updateTrailMesh();
@@ -2099,6 +2473,9 @@ int main()
             updateCamera(deltaTime);
             updateCharacter(deltaTime);
             updateForestChunks();
+            if (gAnimating) {
+                gWaterTime += deltaTime;   // ripples pause with Space
+            }
             recordTrailPosition();
             updateFollowCamera(deltaTime);
             updateTrailMesh();

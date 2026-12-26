@@ -2,8 +2,9 @@
 
 A compact C++17/OpenGL 3.3 scene combining the procedural city geometry and
 texture work from Lab 2, the shader lighting and depth-map shadows from Lab 3,
-and the joint hierarchy and skinning concepts from Lab 4. All meshes and
-textures in this project are generated at runtime; no lab assets are required.
+and the joint hierarchy and skinning concepts from Lab 4. Procedural meshes
+and textures are generated at runtime, while the included low-poly forest
+models are loaded from `src/assets/trees`; no external lab assets are required.
 
 ## Features
 
@@ -15,6 +16,9 @@ textures in this project are generated at runtime; no lab assets are required.
   directional light, opposite the cast-shadow direction; its emission feeds bloom.
 - A walking character with a nine-joint hierarchy. Vertex joint indices and
   weights are evaluated in the vertex shader for GPU skinning.
+- Procedurally scattered grass tufts, leaf clumps, and stones use the added
+  models in `src/assets/trees`, with randomized scale and rotation. Trees and
+  large stones block the character's movement.
 - A line of glowing ground markers records the character's path in a 0.2 m-
   sampled ring buffer; distance fog fades city geometry into the sky color to
   soften streamed-chunk pop-in.
