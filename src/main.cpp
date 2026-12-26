@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <limits>
 #include <unordered_map>
@@ -148,6 +149,13 @@ struct WaterProgram {
     GLint walkAmount = -1;
 };
 
+struct Hud {
+    GLuint program = 0;
+    GLuint vao = 0;
+    GLuint vbo = 0;
+    GLint color = -1;
+};
+
 struct TrailHistory {
     std::vector<glm::vec2> points;      // every recorded point, never removed
     float distanceSinceSample = 0.0f;
@@ -270,6 +278,8 @@ std::vector<Puddle> gPuddles;
 WaterProgram gWaterProgram;
 GpuMesh gPuddleQuad;
 float gWaterTime = 0.0f;
+Hud gHud;
+double gDistanceTravelled = 0.0;
 int gFramebufferWidth = kWindowWidth;
 int gFramebufferHeight = kWindowHeight;
 bool gFirstMouse = true;
@@ -418,6 +428,21 @@ WaterProgram createWaterProgram()
     program.characterPosition = uniform(program.id, "uCharacterPosition");
     program.walkAmount = uniform(program.id, "uWalkAmount");
     return program;
+}
+
+void createHudResources()
+{
+    gHud.program = makeProgram(
+        std::string(CG_SHADER_DIR) + "/hud.vert",
+        std::string(CG_SHADER_DIR) + "/hud.frag");
+    gHud.color = uniform(gHud.program, "uColor");
+    glGenVertexArrays(1, &gHud.vao);
+    glGenBuffers(1, &gHud.vbo);
+    glBindVertexArray(gHud.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, gHud.vbo);
+    glBufferData(GL_ARRAY_BUFFER, 0, nullptr, GL_DYNAMIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(glm::vec2), nullptr);
 }
 
 void checkFramebuffer(const char* label)
@@ -1959,6 +1984,11 @@ void updateCharacter(float deltaTime)
         const int stepCount = std::max(1, static_cast<int>(
             std::ceil(glm::length(displacement) / 0.08f)));
         const glm::vec2 step = displacement / static_cast<float>(stepCount);
+        const auto moveTo = [&](const glm::vec2& position) {
+            gDistanceTravelled += static_cast<double>(
+                glm::distance(gCharacterPosition, position));
+            gCharacterPosition = position;
+        };
 
         const auto collidesWithObstacle = [](const glm::vec2& position) {
             for (const SceneObject& tree : gTrees) {
@@ -1990,7 +2020,7 @@ void updateCharacter(float deltaTime)
         for (int i = 0; i < stepCount; ++i) {
             const glm::vec2 candidate = gCharacterPosition + step;
             if (!collidesWithObstacle(candidate)) {
-                gCharacterPosition = candidate;
+                moveTo(candidate);
                 continue;
             }
 
@@ -1999,12 +2029,12 @@ void updateCharacter(float deltaTime)
             const glm::vec2 alongX =
                 gCharacterPosition + glm::vec2(step.x, 0.0f);
             if (!collidesWithObstacle(alongX)) {
-                gCharacterPosition = alongX;
+                moveTo(alongX);
             }
             const glm::vec2 alongZ =
                 gCharacterPosition + glm::vec2(0.0f, step.y);
             if (!collidesWithObstacle(alongZ)) {
-                gCharacterPosition = alongZ;
+                moveTo(alongZ);
             }
         }
     }
@@ -2123,6 +2153,125 @@ void drawFullscreenTriangle()
 {
     glBindVertexArray(gPost.fullscreenVao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+std::array<std::uint8_t, 7> hudGlyph(char character)
+{
+    switch (character) {
+    case 'D': return {0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E};
+    case 'a': return {0x00, 0x0E, 0x01, 0x0F, 0x11, 0x0F, 0x00};
+    case 'c': return {0x00, 0x0F, 0x10, 0x10, 0x10, 0x0F, 0x00};
+    case 'd': return {0x01, 0x01, 0x0F, 0x11, 0x11, 0x11, 0x0F};
+    case 'e': return {0x00, 0x0E, 0x11, 0x1F, 0x10, 0x0F, 0x00};
+    case 'i': return {0x04, 0x00, 0x0C, 0x04, 0x04, 0x04, 0x0E};
+    case 'l': return {0x0C, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E};
+    case 'm': return {0x00, 0x1A, 0x15, 0x15, 0x15, 0x15, 0x00};
+    case 'n': return {0x00, 0x1E, 0x11, 0x11, 0x11, 0x11, 0x00};
+    case 'r': return {0x00, 0x16, 0x19, 0x10, 0x10, 0x10, 0x00};
+    case 's': return {0x00, 0x0F, 0x10, 0x0E, 0x01, 0x1E, 0x00};
+    case 't': return {0x04, 0x04, 0x1F, 0x04, 0x04, 0x05, 0x02};
+    case 'v': return {0x00, 0x11, 0x11, 0x11, 0x0A, 0x0A, 0x04};
+    case 'w': return {0x00, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A};
+    case ':': return {0x00, 0x04, 0x04, 0x00, 0x04, 0x04, 0x00};
+    case '.': return {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C};
+    case '0': return {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E};
+    case '1': return {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E};
+    case '2': return {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F};
+    case '3': return {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E};
+    case '4': return {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02};
+    case '5': return {0x1F, 0x10, 0x10, 0x1E, 0x01, 0x01, 0x1E};
+    case '6': return {0x0E, 0x10, 0x10, 0x1E, 0x11, 0x11, 0x0E};
+    case '7': return {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08};
+    case '8': return {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E};
+    case '9': return {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x01, 0x0E};
+    default: return {};
+    }
+}
+
+void appendHudRectangle(std::vector<glm::vec2>& vertices,
+    float x, float y, float width, float height)
+{
+    const float left = 2.0f * x / gFramebufferWidth - 1.0f;
+    const float right = 2.0f * (x + width) / gFramebufferWidth - 1.0f;
+    const float top = 1.0f - 2.0f * y / gFramebufferHeight;
+    const float bottom = 1.0f - 2.0f * (y + height) / gFramebufferHeight;
+    vertices.insert(vertices.end(), {
+        {left, top}, {left, bottom}, {right, bottom},
+        {left, top}, {right, bottom}, {right, top}});
+}
+
+void drawHudVertices(const std::vector<glm::vec2>& vertices,
+    const glm::vec4& color)
+{
+    if (vertices.empty()) {
+        return;
+    }
+    glUniform4fv(gHud.color, 1, glm::value_ptr(color));
+    glBindBuffer(GL_ARRAY_BUFFER, gHud.vbo);
+    glBufferData(GL_ARRAY_BUFFER,
+        static_cast<GLsizeiptr>(vertices.size() * sizeof(glm::vec2)),
+        vertices.data(), GL_DYNAMIC_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
+}
+
+void renderDistanceHud()
+{
+    const double halfMeterSteps = std::floor(gDistanceTravelled * 2.0 + 1e-6);
+    std::ostringstream label;
+    label << "Distance travelled: " << std::fixed << std::setprecision(1)
+          << halfMeterSteps * 0.5 << " m";
+    const std::string text = label.str();
+
+    constexpr float scale = 2.0f;
+    constexpr float margin = 16.0f;
+    const float textWidth =
+        (static_cast<float>(text.size() * 6 - 1)) * scale;
+    const float panelWidth = textWidth + margin;
+    const float panelHeight = 7.0f * scale + margin;
+    const float panelX = std::max(
+        margin, static_cast<float>(gFramebufferWidth) - panelWidth - margin);
+    const float panelY = margin;
+
+    std::vector<glm::vec2> background;
+    appendHudRectangle(background, panelX, panelY, panelWidth, panelHeight);
+    std::vector<glm::vec2> glyphs;
+    for (std::size_t index = 0; index < text.size(); ++index) {
+        const auto rows = hudGlyph(text[index]);
+        for (std::size_t row = 0; row < rows.size(); ++row) {
+            int runStart = -1;
+            for (int column = 0; column <= 5; ++column) {
+                const bool set = column < 5
+                    && (rows[row] & (1u << (4 - column))) != 0;
+                if (set && runStart < 0) {
+                    runStart = column;
+                } else if (!set && runStart >= 0) {
+                    const float x = panelX + margin * 0.5f
+                        + (static_cast<float>(index * 6)
+                            + static_cast<float>(runStart)) * scale;
+                    const float y = panelY + margin * 0.5f
+                        + static_cast<float>(row) * scale;
+                    appendHudRectangle(glyphs, x, y,
+                        static_cast<float>(column - runStart) * scale, scale);
+                    runStart = -1;
+                }
+            }
+        }
+    }
+
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(gHud.program);
+    glBindVertexArray(gHud.vao);
+    drawHudVertices(background, {0.02f, 0.04f, 0.06f, 0.72f});
+    drawHudVertices(glyphs, {0.90f, 0.96f, 1.0f, 0.98f});
+    glBindVertexArray(0);
+    glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
 }
 
 void renderPostProcessing(const glm::mat4& projection)
@@ -2343,6 +2492,7 @@ void renderFrame()
     }
 
     renderPostProcessing(projection);
+    renderDistanceHud();
 }
 
 void destroyMesh(GpuMesh& mesh)
@@ -2394,6 +2544,9 @@ void cleanup()
     glDeleteVertexArrays(1, &gPost.fullscreenVao);
     destroyMesh(gPuddleQuad);
     glDeleteProgram(gWaterProgram.id);
+    glDeleteProgram(gHud.program);
+    glDeleteBuffers(1, &gHud.vbo);
+    glDeleteVertexArrays(1, &gHud.vao);
     glDeleteTextures(1, &gPost.reflectionColor);
     glDeleteTextures(1, &gPost.reflectionDepth);
     glDeleteTextures(1, &gPost.refractionColor);
@@ -2446,6 +2599,7 @@ int main()
         gDepthProgram = createDepthProgram();
         gWaterProgram = createWaterProgram();
         createPostProcessingResources();
+        createHudResources();
         loadCharacterSkin();   // before createMeshes: the UVs use the skin size
         createMeshes();
         gGroundTexture = createProceduralTexture(true);

@@ -16,6 +16,7 @@ models are loaded from `src/assets/trees`; no external lab assets are required.
   directional light, opposite the cast-shadow direction; its emission feeds bloom.
 - A walking character with a nine-joint hierarchy. Vertex joint indices and
   weights are evaluated in the vertex shader for GPU skinning.
+- A top-right distance counter accumulates actual movement in 0.5 m steps.
 - Procedurally scattered grass tufts, leaf clumps, and stones use the added
   models in `src/assets/trees`, with randomized scale and rotation. Trees and
   large stones block the character's movement.
