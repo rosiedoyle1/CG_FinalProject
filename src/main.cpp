@@ -49,8 +49,8 @@ constexpr int kWindowWidth = 1280;
 constexpr int kWindowHeight = 720;
 constexpr int kShadowSize = 1024;
 constexpr int kBoneCount = 9;
-constexpr std::int64_t kCityChunkSize = 24;
-constexpr int kCityChunkRadius = 3;
+constexpr std::int64_t kForestChunkSize = 24;
+constexpr int kForestChunkRadius = 3;
 constexpr float kGroundSize = 512.0f;
 constexpr float kGroundTextureTiling = 352.0f;
 constexpr float kPi = 3.14159265359f;
@@ -206,7 +206,7 @@ GLsizei gTrailIndexCount = 0;
 TrailHistory gTrail;
 // Bind-pose copy of the character's vertices. The character is skinned on
 // the CPU each frame from these, so it draws through the same (working)
-// unskinned shader path as the buildings and ground.
+// unskinned shader path as the trees and ground.
 std::vector<Vertex> gCharacterBindVertices;
 std::vector<Vertex> gCharacterPosedVertices;
 Program gSceneProgram;
@@ -220,7 +220,7 @@ GLuint gSkinTexture = 0;
 glm::vec2 gSkinSize{64.0f, 64.0f};
 GLuint gShadowFramebuffer = 0;
 GLuint gShadowTexture = 0;
-std::vector<SceneObject> gBuildings;
+std::vector<SceneObject> gTrees;
 std::vector<Model> gTreeModels;
 int gFramebufferWidth = kWindowWidth;
 int gFramebufferHeight = kWindowHeight;
@@ -232,7 +232,7 @@ float gCharacterPhase = 0.0f;
 float gCharacterWalkAmount = 0.0f;
 std::int64_t gLoadedChunkX = 0;
 std::int64_t gLoadedChunkZ = 0;
-bool gCityChunksInitialized = false;
+bool gForestChunksInitialized = false;
 float gCameraCurrentDistance = -1.0f;
 double gLastMouseX = kWindowWidth * 0.5;
 double gLastMouseY = kWindowHeight * 0.5;
@@ -1204,22 +1204,22 @@ void drawModel(const Program& program, const Model& model,
     }
 }
 
-void updateCityChunks()
+void updateForestChunks()
 {
     const std::int64_t centerX = static_cast<std::int64_t>(std::floor(
-        static_cast<double>(gCharacterPosition.x) / kCityChunkSize));
+        static_cast<double>(gCharacterPosition.x) / kForestChunkSize));
     const std::int64_t centerZ = static_cast<std::int64_t>(std::floor(
-        static_cast<double>(gCharacterPosition.y) / kCityChunkSize));
-    if (gCityChunksInitialized
+        static_cast<double>(gCharacterPosition.y) / kForestChunkSize));
+    if (gForestChunksInitialized
         && centerX == gLoadedChunkX && centerZ == gLoadedChunkZ) {
         return;
     }
 
-    gBuildings.clear();
-    for (int chunkXOffset = -kCityChunkRadius;
-         chunkXOffset <= kCityChunkRadius; ++chunkXOffset) {
-        for (int chunkZOffset = -kCityChunkRadius;
-             chunkZOffset <= kCityChunkRadius; ++chunkZOffset) {
+    gTrees.clear();
+    for (int chunkXOffset = -kForestChunkRadius;
+         chunkXOffset <= kForestChunkRadius; ++chunkXOffset) {
+        for (int chunkZOffset = -kForestChunkRadius;
+             chunkZOffset <= kForestChunkRadius; ++chunkZOffset) {
             const std::int64_t chunkX = centerX + chunkXOffset;
             const std::int64_t chunkZ = centerZ + chunkZOffset;
             const std::uint32_t seed =
@@ -1227,12 +1227,12 @@ void updateCityChunks()
                 ^ static_cast<std::uint32_t>(chunkZ) * 0x85EBCA6Bu;
             std::mt19937 random(seed);
             std::uniform_real_distribution<float> chance(0.0f, 1.0f);
-            const float cell = static_cast<float>(kCityChunkSize) / kTreeCellsPerChunk;
+            const float cell = static_cast<float>(kForestChunkSize) / kTreeCellsPerChunk;
             std::uniform_real_distribution<float> jitter(cell * 0.2f, cell * 0.8f);
             const float chunkOriginX =
-                static_cast<float>(chunkX) * static_cast<float>(kCityChunkSize);
+                static_cast<float>(chunkX) * static_cast<float>(kForestChunkSize);
             const float chunkOriginZ =
-                static_cast<float>(chunkZ) * static_cast<float>(kCityChunkSize);
+                static_cast<float>(chunkZ) * static_cast<float>(kForestChunkSize);
 
             for (int xCell = 0; xCell < kTreeCellsPerChunk; ++xCell) {
                 for (int zCell = 0; zCell < kTreeCellsPerChunk; ++zCell) {
@@ -1246,14 +1246,14 @@ void updateCityChunks()
                     if (!place || glm::length(ground) < kTreeClearRadius) {
                         continue;
                     }
-                    gBuildings.push_back(makeTree(treeRandom, ground));
+                    gTrees.push_back(makeTree(treeRandom, ground));
                 }
             }
         }
     }
     gLoadedChunkX = centerX;
     gLoadedChunkZ = centerZ;
-    gCityChunksInitialized = true;
+    gForestChunksInitialized = true;
 }
 
 glm::mat4 boxModel(const SceneObject& object)
@@ -1578,7 +1578,7 @@ void renderSceneObjects(const Program& program, bool shadowPass,
     // the area it covers). Culling is off because leaves can be single-sided.
     glDisable(GL_CULL_FACE);
     const float drawDistance = shadowPass ? kTreeShadowDistance : kTreeDrawDistance;
-    for (const SceneObject& object : gBuildings) {
+    for (const SceneObject& object : gTrees) {
         if (glm::length(glm::vec2(object.position.x, object.position.z)
                 - gCharacterPosition) > drawDistance) {
             continue;
@@ -1708,7 +1708,7 @@ void updateCharacter(float deltaTime)
         const glm::vec2 step = displacement / static_cast<float>(stepCount);
 
         const auto collidesWithTree = [](const glm::vec2& position) {
-            for (const SceneObject& tree : gBuildings) {
+            for (const SceneObject& tree : gTrees) {
                 const glm::vec2 treePosition(tree.position.x, tree.position.z);
                 const float minimumDistance =
                     kCharacterCollisionRadius + tree.collisionRadius;
@@ -1819,14 +1819,14 @@ float rayBoxDistance(const glm::vec3& origin, const glm::vec3& direction,
     return tNear;
 }
 
-// Keeps the chase camera from ending up inside or behind a building, which
+// Keeps the chase camera from ending up inside or behind a tree, which
 // is what hid the character. The camera snaps in when something is in the
 // way and eases back out when the view clears.
 void updateFollowCamera(float deltaTime)
 {
     const glm::vec3 target = followCameraTarget();
     const glm::vec3 backwards = -followCameraForward();
-    constexpr float wallPadding = 0.35f;
+    constexpr float treePadding = 0.35f;
 
     // Closest the camera may get while still fitting the whole character
     // (about 1.15 units above and below the target) in the vertical FOV.
@@ -1834,10 +1834,10 @@ void updateFollowCamera(float deltaTime)
         1.25f / std::tan(glm::radians(gCamera.fov) * 0.5f);
 
     float wanted = gCamera.distance;
-    for (const SceneObject& building : gBuildings) {
-        const glm::vec3 half = building.scale * 0.5f + glm::vec3(wallPadding);
+    for (const SceneObject& tree : gTrees) {
+        const glm::vec3 half = tree.scale * 0.5f + glm::vec3(treePadding);
         const float hit = rayBoxDistance(target, backwards,
-            building.position - half, building.position + half);
+            tree.position - half, tree.position + half);
         if (hit >= 0.0f && hit < wanted) {
             wanted = hit;
         }
@@ -2080,7 +2080,7 @@ int main()
         gSunTexture = createSunTexture();
         createShadowBuffer();
         loadTreeModels();
-        updateCityChunks();
+        updateForestChunks();
         recordTrailPosition();
         updateTrailMesh();
 
@@ -2098,7 +2098,7 @@ int main()
             lastFrame = now;
             updateCamera(deltaTime);
             updateCharacter(deltaTime);
-            updateCityChunks();
+            updateForestChunks();
             recordTrailPosition();
             updateFollowCamera(deltaTime);
             updateTrailMesh();
